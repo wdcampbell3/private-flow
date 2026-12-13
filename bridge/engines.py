@@ -1,7 +1,8 @@
-"""Transcription engines. Both run entirely on this computer.
+"""Transcription engines. All run entirely on this computer.
 
 - whisper.cpp: `whisper-cli` + a ggml model file. Cross-platform (macOS Metal, Linux, Windows).
 - voxtype: the user's existing Voxtype install and settings (Linux desktop dictation users).
+- qwen3-asr: a Qwen3-ASR MLX model folder via mlx-audio (Apple Silicon only), kept loaded in memory.
 
 Each engine is given a private scratch directory holding the request WAV and returns plain text.
 """
@@ -119,6 +120,42 @@ class VoxtypeEngine:
             raise EngineError('Unexpected Voxtype output format')
         return apply_text_settings(text.strip(), settings)
 
+class Qwen3MlxEngine:
+    """Loads the model once at startup: loading per request costs ~4 s plus ~3 s of first-run warm-up."""
+    name = 'qwen3-asr'
+
+    def __init__(self, model=None, language=None):
+        if not model:
+            raise EngineError('Pass --model with the path to a Qwen3-ASR MLX model folder')
+        self.model_path = Path(model).expanduser()
+        if not (self.model_path/'config.json').is_file():
+            raise EngineError(f'Qwen3-ASR model folder not found: {self.model_path}')
+        try:
+            from mlx_audio.stt import load
+        except ImportError:
+            raise EngineError('mlx-audio is not installed for this Python (pip install mlx-audio)')
+        self.language = language or 'English'
+        self.model = load(str(self.model_path))
+        self._warm_up()
+
+    def _warm_up(self):
+        import tempfile, wave
+        with tempfile.TemporaryDirectory(prefix='private-flow-') as directory:
+            path = Path(directory)/'silence.wav'
+            with wave.open(str(path), 'wb') as audio:
+                audio.setnchannels(1); audio.setsampwidth(2); audio.setframerate(16000)
+                audio.writeframes(b'\0' * 32000)
+            self.model.generate(str(path), language=self.language)
+
+    def describe(self):
+        return f'{self.name} ({self.model_path.name}, language {self.language})'
+
+    def transcribe(self, wav_path, directory):
+        try:
+            return self.model.generate(str(wav_path), language=self.language).text.strip()
+        except Exception as error:
+            raise EngineError(f'Local Qwen3-ASR transcription failed: {error}')
+
 def make_engine(kind='auto', config=None, model=None, binary=None, language=None):
     """auto = Voxtype if it's installed (keeps existing desktop settings), otherwise whisper.cpp."""
     if kind == 'auto':
@@ -127,6 +164,8 @@ def make_engine(kind='auto', config=None, model=None, binary=None, language=None
         return VoxtypeEngine(config)
     if kind in ('whisper.cpp', 'whisper'):
         return WhisperCppEngine(model, binary, language)
+    if kind == 'qwen3-asr':
+        return Qwen3MlxEngine(model, language)
     raise EngineError(f'Unknown engine: {kind}')
 
 def download_model(key, progress=None, url_template=MODEL_URL, directory=None):

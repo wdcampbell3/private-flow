@@ -262,11 +262,11 @@ if __name__ == '__main__':
     parser.add_argument('--bind', default='127.0.0.1')
     parser.add_argument('--port', type=int, default=8767)
     parser.add_argument('--state-dir', default=str(Path(os.environ.get('XDG_DATA_HOME') or Path.home()/'.local'/'share')/'private-flow'))
-    parser.add_argument('--engine', choices=['auto', 'whisper.cpp', 'voxtype'], default='auto',
+    parser.add_argument('--engine', choices=['auto', 'whisper.cpp', 'voxtype', 'qwen3-asr'], default='auto',
                         help='auto: Voxtype if installed, otherwise whisper.cpp')
-    parser.add_argument('--model', help='whisper.cpp model file (default: first model in ~/.local/share/private-flow/models)')
+    parser.add_argument('--model', help='whisper.cpp model file (default: first model in ~/.local/share/private-flow/models), or the Qwen3-ASR MLX model folder')
     parser.add_argument('--whisper-cli', help='Path to whisper-cli (default: found on PATH)')
-    parser.add_argument('--language', help="whisper.cpp language code, or 'auto' (default: auto; 'en' for .en models)")
+    parser.add_argument('--language', help="whisper.cpp language code, or 'auto' (default: auto; 'en' for .en models); Qwen3-ASR language name (default: English)")
     parser.add_argument('--config', help='Voxtype only: override the config path (default: your normal Voxtype configuration)')
     args = parser.parse_args()
     address = ipaddress.ip_address(args.bind)
