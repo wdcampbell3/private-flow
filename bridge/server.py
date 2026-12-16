@@ -39,19 +39,21 @@ def clean_pause_ellipses(text):
 
 # Spoken phrases swapped for text, from replacements.json in the state folder,
 # e.g. {"smiley face": "🙂"}. Read on every request so edits apply at once.
+# A comma the model put before the phrase (a pause, not punctuation) goes too.
 def apply_replacements(text, state_dir):
     path = Path(state_dir) / 'replacements.json'
     if not path.exists():
         return text
     for phrase, value in json.loads(path.read_text()).items():
         words = r'[.,!?]?[\s-]+'.join(map(re.escape, phrase.split()))
-        text = re.sub(rf'\b{words}\b[.,!?]?', lambda match: value, text, flags=re.IGNORECASE)
+        text = re.sub(rf'(,?[ \t]*)\b{words}\b[.,!?]?', lambda match: (' ' if match.group(1) else '') + value, text, flags=re.IGNORECASE)
     return text
 
 # "<name> emoji" becomes the emoji, using the optional `emoji` package's names
 # and aliases ("thumbs up emoji" -> 👍). Up to four words before "emoji" are
-# tried, longest first; unknown names are left as spoken.
-_EMOJI_PHRASE = re.compile(r"((?:[\w'-]+ ){0,3}[\w'-]+)[.,!?]?[ -]emoji\b[.,!?]?", re.IGNORECASE)
+# tried, longest first; unknown names are left as spoken. As above, a comma
+# right before the emoji is dropped.
+_EMOJI_PHRASE = re.compile(r"(,?[ \t]*)((?:[\w'-]+ ){0,3}[\w'-]+)[.,!?]?[ -]emoji\b[.,!?]?", re.IGNORECASE)
 
 def spoken_emoji(text):
     try:
@@ -65,11 +67,13 @@ def spoken_emoji(text):
             if found != f':{name}:':
                 return found
     def replacement(match):
-        words = match.group(1).split(' ')
+        lead, words = match.group(1), match.group(2).split(' ')
         for start in range(len(words)):
             found = lookup(words[start:])
             if found:
-                return ' '.join(words[:start] + [found])
+                if start:
+                    return lead + ' '.join(words[:start] + [found])
+                return (' ' if lead else '') + found
         return match.group(0)
     return _EMOJI_PHRASE.sub(replacement, text)
 

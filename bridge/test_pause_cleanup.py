@@ -23,10 +23,11 @@ class ReplacementTests(unittest.TestCase):
     def test_spoken_phrase_becomes_emoji(self):
         with tempfile.TemporaryDirectory() as state:
             (Path(state)/'replacements.json').write_text(json.dumps({'smiley face': '🙂'}))
-            self.assertEqual(apply_replacements('That works, Smiley face.', state),'That works, 🙂')
+            self.assertEqual(apply_replacements('That works, Smiley face.', state),'That works 🙂')
             self.assertEqual(apply_replacements('smiley-face, see you', state),'🙂 see you')
             self.assertEqual(apply_replacements('smileyfaces stay', state),'smileyfaces stay')
             self.assertEqual(apply_replacements('See you! Smiley! Face!', state),'See you! 🙂')
+            self.assertEqual(apply_replacements('It works now, smiley face. If so', state),'It works now 🙂 If so')
 
     def test_no_file_leaves_text_alone(self):
         with tempfile.TemporaryDirectory() as state:
@@ -48,8 +49,10 @@ class SpokenEmojiTests(unittest.TestCase):
         self.assertEqual(spoken_emoji('Great job! Thumbs up emoji.'),'Great job! 👍️')
         self.assertEqual(spoken_emoji('This is on fire! Fire emoji.'),'This is on fire! 🔥')
         self.assertEqual(spoken_emoji('so funny laughing emoji'),'so funny 😆')
-        self.assertEqual(spoken_emoji('Sorry, crying emoji, see you'),'Sorry, 😢 see you')
+        self.assertEqual(spoken_emoji('Sorry, crying emoji, see you'),'Sorry 😢 see you')
         self.assertEqual(spoken_emoji('Nice! Rocket! Emoji!'),'Nice! 🚀')
+        self.assertEqual(spoken_emoji('Off we go, rocket emoji.'),'Off we go 🚀')
+        self.assertEqual(spoken_emoji('so far, so good fire emoji'),'so far, so good 🔥')
 
     def test_unknown_name_is_left_as_spoken(self):
         self.assertEqual(spoken_emoji('A blorptastic emoji.'),'A blorptastic emoji.')
