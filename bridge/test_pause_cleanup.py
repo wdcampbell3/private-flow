@@ -9,7 +9,11 @@ import unittest
 from unittest.mock import patch
 import urllib.request
 import wave
-from server import BridgeServer, apply_replacements, clean_pause_ellipses
+from server import BridgeServer, apply_replacements, clean_pause_ellipses, spoken_emoji, spoken_punctuation
+try:
+    import emoji
+except ImportError:
+    emoji = None
 
 # Synthetic fixture: repeated pause groups within and between sentences.
 RAW="Test robot's... ...sample. And... ...it's still... ...counting widgets."
@@ -22,10 +26,33 @@ class ReplacementTests(unittest.TestCase):
             self.assertEqual(apply_replacements('That works, Smiley face.', state),'That works, 🙂')
             self.assertEqual(apply_replacements('smiley-face, see you', state),'🙂 see you')
             self.assertEqual(apply_replacements('smileyfaces stay', state),'smileyfaces stay')
+            self.assertEqual(apply_replacements('See you! Smiley! Face!', state),'See you! 🙂')
 
     def test_no_file_leaves_text_alone(self):
         with tempfile.TemporaryDirectory() as state:
             self.assertEqual(apply_replacements('smiley face', state),'smiley face')
+
+class SpokenPunctuationTests(unittest.TestCase):
+    # Raw Qwen3-ASR output for dictated punctuation words.
+    def test_word_and_model_punctuation_become_one_mark(self):
+        self.assertEqual(spoken_punctuation("That's awesome! Exclamation mark. See you tomorrow. Period."),"That's awesome! See you tomorrow.")
+        self.assertEqual(spoken_punctuation('Are you coming? Question mark. I hope so. Comma. Maybe.'),'Are you coming? I hope so, Maybe.')
+        self.assertEqual(spoken_punctuation('Love you, heart! Exclamation mark.'),'Love you, heart!')
+
+    def test_word_used_in_a_sentence_is_kept(self):
+        self.assertEqual(spoken_punctuation('My trial period ends Friday. Period.'),'My trial period ends Friday.')
+
+@unittest.skipUnless(emoji, 'emoji package not installed')
+class SpokenEmojiTests(unittest.TestCase):
+    def test_named_emoji_replaces_phrase(self):
+        self.assertEqual(spoken_emoji('Great job! Thumbs up emoji.'),'Great job! 👍️')
+        self.assertEqual(spoken_emoji('This is on fire! Fire emoji.'),'This is on fire! 🔥')
+        self.assertEqual(spoken_emoji('so funny laughing emoji'),'so funny 😆')
+        self.assertEqual(spoken_emoji('Sorry, crying emoji, see you'),'Sorry, 😢 see you')
+        self.assertEqual(spoken_emoji('Nice! Rocket! Emoji!'),'Nice! 🚀')
+
+    def test_unknown_name_is_left_as_spoken(self):
+        self.assertEqual(spoken_emoji('A blorptastic emoji.'),'A blorptastic emoji.')
 
 class PauseCleanupTests(unittest.TestCase):
     def test_synthetic_repeated_pause_groups(self):

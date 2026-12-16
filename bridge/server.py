@@ -44,8 +44,46 @@ def apply_replacements(text, state_dir):
     if not path.exists():
         return text
     for phrase, value in json.loads(path.read_text()).items():
-        words = r'[\s-]+'.join(map(re.escape, phrase.split()))
-        text = re.sub(rf'\b{words}\b[.,]?', lambda match: value, text, flags=re.IGNORECASE)
+        words = r'[.,!?]?[\s-]+'.join(map(re.escape, phrase.split()))
+        text = re.sub(rf'\b{words}\b[.,!?]?', lambda match: value, text, flags=re.IGNORECASE)
+    return text
+
+# "<name> emoji" becomes the emoji, using the optional `emoji` package's names
+# and aliases ("thumbs up emoji" -> 👍). Up to four words before "emoji" are
+# tried, longest first; unknown names are left as spoken.
+_EMOJI_PHRASE = re.compile(r"((?:[\w'-]+ ){0,3}[\w'-]+)[.,!?]?[ -]emoji\b[.,!?]?", re.IGNORECASE)
+
+def spoken_emoji(text):
+    try:
+        import emoji
+    except ImportError:
+        return text
+    def lookup(words):
+        key = '_'.join(words).lower().replace('-', '_')
+        for name in (key, key + '_face', key + '_hands'):
+            found = emoji.emojize(f':{name}:', language='alias', variant='emoji_type')
+            if found != f':{name}:':
+                return found
+    def replacement(match):
+        words = match.group(1).split(' ')
+        for start in range(len(words)):
+            found = lookup(words[start:])
+            if found:
+                return ' '.join(words[:start] + [found])
+        return match.group(0)
+    return _EMOJI_PHRASE.sub(replacement, text)
+
+# Spoken punctuation. The model usually writes the mark and then the word
+# ("Great! Exclamation mark."), so the word and the punctuation around it
+# become the one mark. Only a word the model ended with punctuation, or the
+# last word, counts, so "my trial period ends" is left alone.
+_SPOKEN_PUNCTUATION = {'period': '.', 'full stop': '.', 'comma': ',', 'question mark': '?',
+                       'exclamation mark': '!', 'exclamation point': '!'}
+
+def spoken_punctuation(text):
+    for spoken, mark in _SPOKEN_PUNCTUATION.items():
+        words = r'[\s-]+'.join(spoken.split())
+        text = re.sub(rf'[ \t,.!?]*\b{words}\b(?:[.,!?]|$)', mark, text, flags=re.IGNORECASE)
     return text
 
 PAIRING_SECONDS = 900
@@ -220,7 +258,7 @@ class Handler(BaseHTTPRequestHandler):
                 source.write_bytes(data)
                 os.chmod(source, 0o600)
                 text = clean_pause_ellipses(self.server.engine.transcribe(source, directory).strip())
-                text = apply_replacements(text, self.server.state_dir)
+                text = spoken_punctuation(spoken_emoji(apply_replacements(text, self.server.state_dir)))
             self.reply(200, {'text': text})
         except (SettingsError, EngineError) as error:
             self.reply(503, {'error': str(error)})
