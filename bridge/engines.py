@@ -126,8 +126,17 @@ class Qwen3MlxEngine:
 
     def __init__(self, model=None, language=None):
         if not model:
-            raise EngineError('Pass --model with the path to a Qwen3-ASR MLX model folder')
+            raise EngineError('Pass --model with a Qwen3-ASR MLX model folder or Hugging Face name')
         self.model_path = Path(model).expanduser()
+        self.label = self.model_path.name
+        if not self.model_path.exists() and model.count('/') == 1:
+            # A Hugging Face name such as mlx-community/Qwen3-ASR-1.7B-8bit, kept in
+            # the Hugging Face cache. Set HF_HUB_OFFLINE=1 to use only the cached copy.
+            try:
+                from huggingface_hub import snapshot_download
+                self.model_path = Path(snapshot_download(model))
+            except Exception as error:
+                raise EngineError(f'Could not get Qwen3-ASR model {model}: {error}')
         if not (self.model_path/'config.json').is_file():
             raise EngineError(f'Qwen3-ASR model folder not found: {self.model_path}')
         try:
@@ -148,7 +157,7 @@ class Qwen3MlxEngine:
             self.model.generate(str(path), language=self.language)
 
     def describe(self):
-        return f'{self.name} ({self.model_path.name}, language {self.language})'
+        return f'{self.name} ({self.label}, language {self.language})'
 
     def transcribe(self, wav_path, directory):
         try:
