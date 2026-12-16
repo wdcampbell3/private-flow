@@ -79,15 +79,22 @@ def spoken_emoji(text):
 
 # Spoken punctuation. The model usually writes the mark and then the word
 # ("Great! Exclamation mark."), so the word and the punctuation around it
-# become the one mark. Only a word the model ended with punctuation, or the
-# last word, counts, so "my trial period ends" is left alone.
+# become the one mark. "Period" and "full stop" are also everyday words, so
+# they count only when the model ended them with punctuation or they end the
+# text: "my trial period ends" is left alone.
 _SPOKEN_PUNCTUATION = {'period': '.', 'full stop': '.', 'comma': ',', 'question mark': '?',
-                       'exclamation mark': '!', 'exclamation point': '!'}
+                       'exclamation mark': '!', 'exclamation point': '!', 'colon': ':', 'semicolon': ';'}
+# Line breaks keep the punctuation before them and drop the space after.
+_SPOKEN_BREAKS = {'new line': '\n', 'new paragraph': '\n\n'}
 
 def spoken_punctuation(text):
     for spoken, mark in _SPOKEN_PUNCTUATION.items():
         words = r'[\s-]+'.join(spoken.split())
-        text = re.sub(rf'[ \t,.!?]*\b{words}\b(?:[.,!?]|$)', mark, text, flags=re.IGNORECASE)
+        ending = r'(?:[.,!?]|$)' if mark == '.' else r'[.,!?]?'
+        text = re.sub(rf'[ \t,.!?]*\b{words}\b{ending}', mark, text, flags=re.IGNORECASE)
+    for spoken, mark in _SPOKEN_BREAKS.items():
+        words = r'[\s-]+'.join(spoken.split())
+        text = re.sub(rf'[ \t]*\b{words}\b(?:[.,!?]|$)[ \t]*', mark, text, flags=re.IGNORECASE)
     return text
 
 PAIRING_SECONDS = 900

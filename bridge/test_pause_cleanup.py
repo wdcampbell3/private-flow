@@ -40,6 +40,12 @@ class SpokenPunctuationTests(unittest.TestCase):
         self.assertEqual(spoken_punctuation('Are you coming? Question mark. I hope so. Comma. Maybe.'),'Are you coming? I hope so, Maybe.')
         self.assertEqual(spoken_punctuation('Love you, heart! Exclamation mark.'),'Love you, heart!')
 
+    def test_mid_sentence_marks_and_line_breaks(self):
+        self.assertEqual(spoken_punctuation('Here is the plan colon call the team semicolon then send the deck period.'),'Here is the plan: call the team; then send the deck.')
+        self.assertEqual(spoken_punctuation('Thanks for the update. Period. New paragraph. See you on Monday. Question mark.'),'Thanks for the update.\n\nSee you on Monday?')
+        self.assertEqual(spoken_punctuation('First item. New line. Second item.'),'First item.\nSecond item.')
+        self.assertEqual(spoken_punctuation('She had a new line of products ready.'),'She had a new line of products ready.')
+
     def test_word_used_in_a_sentence_is_kept(self):
         self.assertEqual(spoken_punctuation('My trial period ends Friday. Period.'),'My trial period ends Friday.')
 
