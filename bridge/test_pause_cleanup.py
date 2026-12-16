@@ -9,11 +9,23 @@ import unittest
 from unittest.mock import patch
 import urllib.request
 import wave
-from server import BridgeServer, clean_pause_ellipses
+from server import BridgeServer, apply_replacements, clean_pause_ellipses
 
 # Synthetic fixture: repeated pause groups within and between sentences.
 RAW="Test robot's... ...sample. And... ...it's still... ...counting widgets."
 CLEAN="Test robot's sample. And it's still counting widgets."
+
+class ReplacementTests(unittest.TestCase):
+    def test_spoken_phrase_becomes_emoji(self):
+        with tempfile.TemporaryDirectory() as state:
+            (Path(state)/'replacements.json').write_text(json.dumps({'smiley face': '🙂'}))
+            self.assertEqual(apply_replacements('That works, Smiley face.', state),'That works, 🙂')
+            self.assertEqual(apply_replacements('smiley-face, see you', state),'🙂 see you')
+            self.assertEqual(apply_replacements('smileyfaces stay', state),'smileyfaces stay')
+
+    def test_no_file_leaves_text_alone(self):
+        with tempfile.TemporaryDirectory() as state:
+            self.assertEqual(apply_replacements('smiley face', state),'smiley face')
 
 class PauseCleanupTests(unittest.TestCase):
     def test_synthetic_repeated_pause_groups(self):

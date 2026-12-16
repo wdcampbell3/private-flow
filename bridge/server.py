@@ -37,6 +37,17 @@ def clean_pause_ellipses(text):
         return " "
     return _PAUSE_ELLIPSES.sub(replacement, text)
 
+# Spoken phrases swapped for text, from replacements.json in the state folder,
+# e.g. {"smiley face": "🙂"}. Read on every request so edits apply at once.
+def apply_replacements(text, state_dir):
+    path = Path(state_dir) / 'replacements.json'
+    if not path.exists():
+        return text
+    for phrase, value in json.loads(path.read_text()).items():
+        words = r'[\s-]+'.join(map(re.escape, phrase.split()))
+        text = re.sub(rf'\b{words}\b[.,]?', lambda match: value, text, flags=re.IGNORECASE)
+    return text
+
 PAIRING_SECONDS = 900
 
 def write_private(path, text):
@@ -209,6 +220,7 @@ class Handler(BaseHTTPRequestHandler):
                 source.write_bytes(data)
                 os.chmod(source, 0o600)
                 text = clean_pause_ellipses(self.server.engine.transcribe(source, directory).strip())
+                text = apply_replacements(text, self.server.state_dir)
             self.reply(200, {'text': text})
         except (SettingsError, EngineError) as error:
             self.reply(503, {'error': str(error)})
