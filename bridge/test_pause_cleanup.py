@@ -9,7 +9,8 @@ import unittest
 from unittest.mock import patch
 import urllib.request
 import wave
-from server import BridgeServer, apply_replacements, clean_pause_ellipses, spoken_emoji, spoken_punctuation
+from server import (BridgeServer, apply_replacements, clean_pause_ellipses, custom_word_spelling, load_settings,
+                    remove_fillers, spoken_emoji, spoken_punctuation)
 try:
     import emoji
 except ImportError:
@@ -32,6 +33,40 @@ class ReplacementTests(unittest.TestCase):
     def test_no_file_leaves_text_alone(self):
         with tempfile.TemporaryDirectory() as state:
             self.assertEqual(apply_replacements('smiley face', state),'smiley face')
+
+class SettingsTests(unittest.TestCase):
+    def test_defaults_and_overrides(self):
+        with tempfile.TemporaryDirectory() as state:
+            self.assertEqual(load_settings(state)['words'], [])
+            (Path(state)/'settings.json').write_text(json.dumps({'words': ['GNV.AI'], 'spoken_emoji': False}))
+            settings = load_settings(state)
+            self.assertEqual((settings['words'], settings['spoken_emoji'], settings['remove_fillers']), (['GNV.AI'], False, True))
+
+    def test_longest_replacement_wins(self):
+        with tempfile.TemporaryDirectory() as state:
+            (Path(state)/'replacements.json').write_text(json.dumps({'ship emoji': '🚢', 'rocket ship emoji': '🚀'}))
+            self.assertEqual(apply_replacements('Off we go, rocket ship emoji.', state), 'Off we go 🚀')
+
+class FillerTests(unittest.TestCase):
+    def test_fillers_and_their_commas_go(self):
+        self.assertEqual(remove_fillers('Um. So I was thinking, uh, we could try it.'), 'So I was thinking we could try it.')
+        self.assertEqual(remove_fillers('Done. Um, next one.'), 'Done. Next one.')
+        self.assertEqual(remove_fillers('That is it, um.'), 'That is it.')
+        self.assertEqual(remove_fillers('Line one.\nUm, line two.'), 'Line one.\nLine two.')
+
+    def test_words_containing_fillers_stay(self):
+        self.assertEqual(remove_fillers('umbrella and uhaul stay'), 'umbrella and uhaul stay')
+
+class CustomWordTests(unittest.TestCase):
+    WORDS = ['GNV.AI', 'GNV', 'ProjectFresh', 'TeamCentral', 'Grok Bot', 'Grok', 'n8n', 'queue']
+
+    def test_spelling_and_spacing_are_fixed(self):
+        self.assertEqual(custom_word_spelling('Project Fresh is on Team Central.', self.WORDS), 'ProjectFresh is on TeamCentral.')
+        self.assertEqual(custom_word_spelling('Grokbot uses grok and N8N on gnv ai', self.WORDS), 'Grok Bot uses Grok and n8n on GNV.AI')
+
+    def test_lowercase_words_and_longer_words_are_left(self):
+        self.assertEqual(custom_word_spelling('Queue it up.', self.WORDS), 'Queue it up.')
+        self.assertEqual(custom_word_spelling('projectfreshness stays', self.WORDS), 'projectfreshness stays')
 
 class SpokenPunctuationTests(unittest.TestCase):
     # Raw Qwen3-ASR output for dictated punctuation words.

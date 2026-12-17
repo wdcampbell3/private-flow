@@ -144,6 +144,7 @@ class Qwen3MlxEngine:
         except ImportError:
             raise EngineError('mlx-audio is not installed for this Python (pip install mlx-audio)')
         self.language = language or 'English'
+        self.words = []  # custom words the model leans toward; the bridge sets them per request
         self.model = load(str(self.model_path))
         self._warm_up()
 
@@ -161,7 +162,7 @@ class Qwen3MlxEngine:
 
     def transcribe(self, wav_path, directory):
         try:
-            return self.model.generate(str(wav_path), language=self.language).text.strip()
+            return self.model.generate(str(wav_path), language=self.language, hotwords=self.words or None).text.strip()
         except Exception as error:
             raise EngineError(f'Local Qwen3-ASR transcription failed: {error}')
 

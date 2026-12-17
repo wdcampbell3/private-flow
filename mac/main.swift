@@ -7,33 +7,345 @@ import ServiceManagement
 
 struct Config: Codable { var endpoint: String; var token: String }
 
-let configURL = FileManager.default.homeDirectoryForCurrentUser
-    .appendingPathComponent("Library/Application Support/Private Flow/config.json")
+let home = FileManager.default.homeDirectoryForCurrentUser
+let configURL = home.appendingPathComponent("Library/Application Support/Private Flow/config.json")
+// The bridge's state folder on this Mac: its text settings and replacements live here,
+// so one list serves the phone and the Mac. Read by the bridge on every recording.
+let bridgeFolder = ProcessInfo.processInfo.environment["XDG_DATA_HOME"].map { URL(fileURLWithPath: $0) }
+    .map { $0.appendingPathComponent("private-flow") } ?? home.appendingPathComponent(".local/share/private-flow")
+let settingsURL = bridgeFolder.appendingPathComponent("settings.json")
+let replacementsURL = bridgeFolder.appendingPathComponent("replacements.json")
 let fnKeyCode: UInt16 = 63
+let silenceLevel: Float = -48  // dBFS; a recording never louder than this has no speech in it
+let defaults = UserDefaults.standard
 
-final class App: NSObject, NSApplicationDelegate {
+func preference(_ key: String, _ fallback: Bool) -> Bool { defaults.object(forKey: key) as? Bool ?? fallback }
+
+func readJSON(_ url: URL) -> [String: Any] {
+    (try? Data(contentsOf: url)).flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] } ?? [:]
+}
+
+func writePrivateJSON(_ object: Any, to url: URL) throws {
+    let data = try JSONSerialization.data(withJSONObject: object, options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes])
+    try data.write(to: url, options: .atomic)
+    try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
+}
+
+func microphones() -> [AVCaptureDevice] {
+    AVCaptureDevice.DiscoverySession(deviceTypes: [.microphone, .external], mediaType: .audio, position: .unspecified).devices
+}
+
+func chosenMicrophone() -> AVCaptureDevice? {
+    if let id = defaults.string(forKey: "microphone"), let device = AVCaptureDevice(uniqueID: id) { return device }
+    return AVCaptureDevice.default(for: .audio)
+}
+
+// 16-kHz mono 16-bit PCM from the chosen microphone, with its loudness as it comes in.
+final class Recorder: NSObject, AVCaptureAudioDataOutputSampleBufferDelegate {
+    let session = AVCaptureSession()
+    let output = AVCaptureAudioDataOutput()
+    let queue = DispatchQueue(label: "dev.privateflow.audio")
+    var pcm = Data()
+    var loudest: Float = -160
+    var onLevel: ((Float) -> Void)?
+
+    override init() {
+        super.init()
+        output.audioSettings = [AVFormatIDKey: kAudioFormatLinearPCM, AVSampleRateKey: 16000, AVNumberOfChannelsKey: 1,
+                                AVLinearPCMBitDepthKey: 16, AVLinearPCMIsFloatKey: false,
+                                AVLinearPCMIsBigEndianKey: false, AVLinearPCMIsNonInterleaved: false]
+        output.setSampleBufferDelegate(self, queue: queue)
+        session.addOutput(output)
+    }
+
+    // Connects the microphone without turning it on. Done ahead of time, the first
+    // recording starts in about 0.15 s instead of up to 0.75 s.
+    func use(_ device: AVCaptureDevice) -> Bool {
+        if (session.inputs.first as? AVCaptureDeviceInput)?.device.uniqueID == device.uniqueID { return true }
+        session.beginConfiguration()
+        defer { session.commitConfiguration() }
+        session.inputs.forEach { session.removeInput($0) }
+        guard let input = try? AVCaptureDeviceInput(device: device), session.canAddInput(input) else { return false }
+        session.addInput(input)
+        return true
+    }
+
+    // Blocks while the microphone starts, so call it off the main thread.
+    func start(_ device: AVCaptureDevice) -> Bool {
+        guard use(device) else { return false }
+        queue.sync { pcm = Data(); loudest = -160 }
+        session.startRunning()
+        return session.isRunning
+    }
+
+    func stop() -> (pcm: Data, loudest: Float) {
+        session.stopRunning()
+        return queue.sync { (pcm, loudest) }
+    }
+
+    func captureOutput(_ output: AVCaptureOutput, didOutput buffer: CMSampleBuffer, from connection: AVCaptureConnection) {
+        guard let block = CMSampleBufferGetDataBuffer(buffer) else { return }
+        var chunk = Data(count: CMBlockBufferGetDataLength(block))
+        chunk.withUnsafeMutableBytes { _ = CMBlockBufferCopyDataBytes(block, atOffset: 0, dataLength: $0.count, destination: $0.baseAddress!) }
+        pcm.append(chunk)
+        let level = chunk.withUnsafeBytes { raw -> Float in
+            let samples = raw.bindMemory(to: Int16.self)
+            guard !samples.isEmpty else { return -160 }
+            var sum: Float = 0
+            for sample in samples { let value = Float(sample) / 32768; sum += value * value }
+            return 10 * log10(max(sum / Float(samples.count), 1e-16))
+        }
+        loudest = max(loudest, level)
+        onLevel?(level)
+    }
+}
+
+func wav(_ pcm: Data) -> Data {
+    var data = Data()
+    func text(_ value: String) { data.append(value.data(using: .ascii)!) }
+    func u32(_ value: UInt32) { withUnsafeBytes(of: value.littleEndian) { data.append(contentsOf: $0) } }
+    func u16(_ value: UInt16) { withUnsafeBytes(of: value.littleEndian) { data.append(contentsOf: $0) } }
+    text("RIFF"); u32(36 + UInt32(pcm.count)); text("WAVEfmt ")
+    u32(16); u16(1); u16(1); u32(16000); u32(32000); u16(2); u16(16)
+    text("data"); u32(UInt32(pcm.count)); data.append(pcm)
+    return data
+}
+
+// Bars showing the last few loudness readings.
+final class LevelView: NSView {
+    var levels = [Float](repeating: -160, count: 14)
+    func push(_ level: Float) { levels.removeFirst(); levels.append(level); needsDisplay = true }
+    override func draw(_ dirtyRect: NSRect) {
+        let width = bounds.width / CGFloat(levels.count)
+        NSColor.labelColor.setFill()
+        for (index, level) in levels.enumerated() {
+            let fraction = CGFloat(min(max((level + 60) / 45, 0.08), 1))
+            let height = bounds.height * fraction
+            let bar = NSRect(x: CGFloat(index) * width + 1, y: (bounds.height - height) / 2, width: width - 2, height: height)
+            NSBezierPath(roundedRect: bar, xRadius: 1.5, yRadius: 1.5).fill()
+        }
+    }
+}
+
+// A small pill near the bottom of the screen while recording and transcribing.
+final class Overlay {
+    let panel = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 150, height: 36),
+                        styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: true)
+    let dot = NSImageView(image: NSImage(systemSymbolName: "circle.fill", accessibilityDescription: nil)!)
+    let meter = LevelView()
+    let label = NSTextField(labelWithString: "Transcribing…")
+
+    init() {
+        panel.level = .statusBar
+        panel.isOpaque = false
+        panel.backgroundColor = .clear
+        panel.hasShadow = true
+        panel.ignoresMouseEvents = true
+        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary]
+        let background = NSVisualEffectView(frame: panel.contentRect(forFrameRect: panel.frame))
+        background.material = .hudWindow
+        background.state = .active
+        background.wantsLayer = true
+        background.layer?.cornerRadius = 18
+        background.layer?.masksToBounds = true
+        dot.contentTintColor = .systemRed
+        dot.symbolConfiguration = .init(pointSize: 10, weight: .regular)
+        label.font = .systemFont(ofSize: 13, weight: .medium)
+        let row = NSStackView(views: [dot, meter, label])
+        row.spacing = 8
+        row.translatesAutoresizingMaskIntoConstraints = false
+        background.addSubview(row)
+        NSLayoutConstraint.activate([
+            row.centerXAnchor.constraint(equalTo: background.centerXAnchor),
+            row.centerYAnchor.constraint(equalTo: background.centerYAnchor),
+            meter.widthAnchor.constraint(equalToConstant: 84),
+            meter.heightAnchor.constraint(equalToConstant: 18),
+        ])
+        panel.contentView = background
+    }
+
+    func show(recording: Bool) {
+        dot.isHidden = !recording
+        meter.isHidden = !recording
+        label.isHidden = recording
+        if recording { meter.levels = meter.levels.map { _ in -160 }; meter.needsDisplay = true }
+        let mouse = NSEvent.mouseLocation
+        let screen = NSScreen.screens.first { $0.frame.contains(mouse) } ?? NSScreen.main
+        if let area = screen?.visibleFrame {
+            panel.setFrameOrigin(NSPoint(x: area.midX - panel.frame.width / 2, y: area.minY + 48))
+        }
+        panel.orderFrontRegardless()
+    }
+
+    func hide() { panel.orderOut(nil) }
+}
+
+// Text settings shared with the bridge, plus this Mac's own recording options.
+final class SettingsWindow: NSObject, NSWindowDelegate {
+    let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 520, height: 640),
+                          styleMask: [.titled, .closable], backing: .buffered, defer: true)
+    let words = NSTextView.scrollableTextView()
+    let replacements = NSTextView.scrollableTextView()
+    let fillers = NSButton(checkboxWithTitle: "Remove filler words (um, uh)", target: nil, action: nil)
+    let punctuation = NSButton(checkboxWithTitle: "Spoken punctuation (\"period\", \"comma\", \"new line\")", target: nil, action: nil)
+    let emoji = NSButton(checkboxWithTitle: "Spoken emoji (\"fire emoji\" → 🔥)", target: nil, action: nil)
+    let skipSilence = NSButton(checkboxWithTitle: "Skip recordings with no speech", target: nil, action: nil)
+    let overlay = NSButton(checkboxWithTitle: "Show recording overlay", target: nil, action: nil)
+    let sounds = NSButton(checkboxWithTitle: "Play a sound when recording starts and stops", target: nil, action: nil)
+    let message = NSTextField(labelWithString: "")
+
+    override init() {
+        super.init()
+        window.title = "Private Flow Settings"
+        window.isReleasedWhenClosed = false
+        window.delegate = self
+        for view in [words, replacements] {
+            let text = view.documentView as! NSTextView
+            text.font = .systemFont(ofSize: 13)
+            text.isRichText = false
+            text.isAutomaticQuoteSubstitutionEnabled = false
+            text.isAutomaticDashSubstitutionEnabled = false
+            text.isAutomaticSpellingCorrectionEnabled = false
+            text.isAutomaticTextReplacementEnabled = false
+            view.borderType = .bezelBorder
+        }
+        let save = NSButton(title: "Save", target: self, action: #selector(saveSettings))
+        save.keyEquivalent = "\r"
+        let cancel = NSButton(title: "Close", target: self, action: #selector(closeWindow))
+        message.textColor = .secondaryLabelColor
+        let buttons = NSStackView(views: [message, NSView(), cancel, save])
+        let stack = NSStackView(views: [
+            heading("Custom words"),
+            note("One per line. Names, brands and acronyms are spelled your way."),
+            words,
+            heading("Replacements"),
+            note("One per line: spoken phrase = text, e.g. smiley face = 🙂"),
+            replacements,
+            heading("Text (phone and Mac)"), fillers, punctuation, emoji,
+            heading("This Mac"), skipSilence, overlay, sounds,
+            buttons,
+        ])
+        stack.orientation = .vertical
+        stack.alignment = .leading
+        stack.spacing = 8
+        stack.edgeInsets = NSEdgeInsets(top: 20, left: 20, bottom: 20, right: 20)
+        stack.setCustomSpacing(16, after: replacements)
+        stack.setCustomSpacing(16, after: emoji)
+        stack.setCustomSpacing(16, after: sounds)
+        for view in [words, replacements, buttons] {
+            view.widthAnchor.constraint(equalTo: stack.widthAnchor, constant: -40).isActive = true
+        }
+        words.heightAnchor.constraint(equalToConstant: 170).isActive = true
+        replacements.heightAnchor.constraint(equalToConstant: 120).isActive = true
+        window.contentView = stack
+    }
+
+    func heading(_ text: String) -> NSTextField {
+        let field = NSTextField(labelWithString: text)
+        field.font = .boldSystemFont(ofSize: 13)
+        return field
+    }
+
+    func note(_ text: String) -> NSTextField {
+        let field = NSTextField(labelWithString: text)
+        field.font = .systemFont(ofSize: 11)
+        field.textColor = .secondaryLabelColor
+        return field
+    }
+
+    func text(_ view: NSScrollView) -> NSTextView { view.documentView as! NSTextView }
+
+    func show() {
+        let settings = readJSON(settingsURL)
+        text(words).string = ((settings["words"] as? [String]) ?? []).joined(separator: "\n")
+        text(replacements).string = readJSON(replacementsURL).compactMap { key, value in
+            (value as? String).map { "\(key) = \($0)" }
+        }.sorted().joined(separator: "\n")
+        fillers.state = (settings["remove_fillers"] as? Bool ?? true) ? .on : .off
+        punctuation.state = (settings["spoken_punctuation"] as? Bool ?? true) ? .on : .off
+        emoji.state = (settings["spoken_emoji"] as? Bool ?? true) ? .on : .off
+        skipSilence.state = preference("skipSilence", true) ? .on : .off
+        overlay.state = preference("overlay", true) ? .on : .off
+        sounds.state = preference("sounds", false) ? .on : .off
+        message.stringValue = ""
+        if !window.isVisible { window.center() }
+        NSApp.activate(ignoringOtherApps: true)
+        window.makeKeyAndOrderFront(nil)
+    }
+
+    func lines(_ view: NSScrollView) -> [String] {
+        text(view).string.split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+    }
+
+    @objc func saveSettings() {
+        var settings = readJSON(settingsURL)  // keeps keys this window doesn't show
+        settings["words"] = lines(words)
+        settings["remove_fillers"] = fillers.state == .on
+        settings["spoken_punctuation"] = punctuation.state == .on
+        settings["spoken_emoji"] = emoji.state == .on
+        var pairs: [String: String] = [:]
+        for line in lines(replacements) {
+            guard let equals = line.firstIndex(of: "=") else {
+                message.stringValue = "Replacement needs an = sign: \(line)"
+                return
+            }
+            let phrase = line[..<equals].trimmingCharacters(in: .whitespaces).lowercased()
+            let value = line[line.index(after: equals)...].trimmingCharacters(in: .whitespaces)
+            if !phrase.isEmpty { pairs[phrase] = value }
+        }
+        do {
+            try FileManager.default.createDirectory(at: bridgeFolder, withIntermediateDirectories: true,
+                                                    attributes: [.posixPermissions: 0o700])
+            try writePrivateJSON(settings, to: settingsURL)
+            try writePrivateJSON(pairs, to: replacementsURL)
+        } catch {
+            message.stringValue = "Couldn't save: \(error.localizedDescription)"
+            return
+        }
+        defaults.set(skipSilence.state == .on, forKey: "skipSilence")
+        defaults.set(overlay.state == .on, forKey: "overlay")
+        defaults.set(sounds.state == .on, forKey: "sounds")
+        message.stringValue = "Saved. Applies to the next recording."
+    }
+
+    @objc func closeWindow() { window.close() }
+}
+
+final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
     let status = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
     let statusLine = NSMenuItem(title: "", action: nil, keyEquivalent: "")
+    let recentItem = NSMenuItem(title: "Recent", action: nil, keyEquivalent: "")
+    let microphoneItem = NSMenuItem(title: "Microphone", action: nil, keyEquivalent: "")
     let enabledItem = NSMenuItem(title: "Enabled", action: #selector(toggleEnabled), keyEquivalent: "")
     let loginItem = NSMenuItem(title: "Start at Login", action: #selector(toggleLogin), keyEquivalent: "")
-    let audioURL = FileManager.default.temporaryDirectory.appendingPathComponent("private-flow.wav")
-    var enabled = UserDefaults.standard.object(forKey: "enabled") as? Bool ?? true
-    var recorder: AVAudioRecorder?
+    let recorder = Recorder()
+    let control = DispatchQueue(label: "dev.privateflow.control")  // starts and stops the microphone in order
+    let overlay = Overlay()
+    let settings = SettingsWindow()
+    var enabled = preference("enabled", true)
+    var recording = false
     var startedAt = Date()
     var otherKeyPressed = false
     var busy = false
+    var history: [String] = []  // this session's transcripts, newest first; never written to disk
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         let menu = NSMenu()
+        menu.delegate = self
         statusLine.isEnabled = false
-        enabledItem.target = self
-        loginItem.target = self
-        for item in [statusLine, .separator(), enabledItem, loginItem, .separator()] { menu.addItem(item) }
+        recentItem.submenu = NSMenu()
+        microphoneItem.submenu = NSMenu()
+        let settingsItem = NSMenuItem(title: "Settings…", action: #selector(showSettings), keyEquivalent: ",")
+        for item in [enabledItem, loginItem, settingsItem] { item.target = self }
+        for item in [statusLine, .separator(), recentItem, microphoneItem, .separator(),
+                     enabledItem, loginItem, settingsItem, .separator()] { menu.addItem(item) }
         menu.addItem(NSMenuItem(title: "Quit Private Flow", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
         status.menu = menu
+        NSApp.mainMenu = editMenu()
         refresh("Hold Fn to dictate")
 
-        AVCaptureDevice.requestAccess(for: .audio) { _ in }
+        recorder.onLevel = { [weak self] level in DispatchQueue.main.async { self?.overlay.meter.push(level) } }
+        AVCaptureDevice.requestAccess(for: .audio) { granted in if granted { self.prepareMicrophone() } }
         let prompt = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary
         if !AXIsProcessTrustedWithOptions(prompt) { refresh("Allow Accessibility, then relaunch") }
         NSEvent.addGlobalMonitorForEvents(matching: .flagsChanged) { [weak self] in self?.flagsChanged($0) }
@@ -41,47 +353,130 @@ final class App: NSObject, NSApplicationDelegate {
         NSEvent.addGlobalMonitorForEvents(matching: .keyDown) { [weak self] _ in self?.otherKeyPressed = true }
     }
 
+    // Without a main menu, Cut, Copy and Paste don't work in the Settings window.
+    func editMenu() -> NSMenu {
+        let edit = NSMenu(title: "Edit")
+        edit.addItem(withTitle: "Undo", action: Selector(("undo:")), keyEquivalent: "z")
+        edit.addItem(withTitle: "Redo", action: Selector(("redo:")), keyEquivalent: "Z")
+        edit.addItem(withTitle: "Cut", action: #selector(NSText.cut(_:)), keyEquivalent: "x")
+        edit.addItem(withTitle: "Copy", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
+        edit.addItem(withTitle: "Paste", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
+        edit.addItem(withTitle: "Select All", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
+        edit.addItem(withTitle: "Close Window", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
+        let main = NSMenu()
+        let editItem = NSMenuItem(title: "Edit", action: nil, keyEquivalent: "")
+        editItem.submenu = edit
+        main.addItem(editItem)
+        return main
+    }
+
+    func menuNeedsUpdate(_ menu: NSMenu) {
+        guard menu === status.menu else { return }
+        let recent = recentItem.submenu!
+        recent.removeAllItems()
+        if history.isEmpty { recent.addItem(withTitle: "Nothing yet", action: nil, keyEquivalent: "").isEnabled = false }
+        for text in history {
+            let line = text.replacingOccurrences(of: "\n", with: " ")
+            let item = NSMenuItem(title: line.count > 60 ? String(line.prefix(60)) + "…" : line,
+                                  action: #selector(copyTranscript(_:)), keyEquivalent: "")
+            item.target = self
+            item.representedObject = text
+            item.toolTip = "Click to copy"
+            recent.addItem(item)
+        }
+
+        let current = chosenMicrophone()
+        microphoneItem.title = "Microphone: \(current?.localizedName ?? "none")"
+        let list = microphoneItem.submenu!
+        list.removeAllItems()
+        let systemDefault = NSMenuItem(title: "System Default (\(AVCaptureDevice.default(for: .audio)?.localizedName ?? "none"))",
+                                       action: #selector(chooseMicrophone(_:)), keyEquivalent: "")
+        systemDefault.state = defaults.string(forKey: "microphone") == nil ? .on : .off
+        list.addItem(systemDefault)
+        list.addItem(.separator())
+        for device in microphones() {
+            let item = NSMenuItem(title: device.localizedName, action: #selector(chooseMicrophone(_:)), keyEquivalent: "")
+            item.representedObject = device.uniqueID
+            item.state = defaults.string(forKey: "microphone") == device.uniqueID ? .on : .off
+            list.addItem(item)
+        }
+        for item in list.items { item.target = self }
+    }
+
+    @objc func copyTranscript(_ sender: NSMenuItem) {
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(sender.representedObject as? String ?? "", forType: .string)
+    }
+
+    @objc func chooseMicrophone(_ sender: NSMenuItem) {
+        if let id = sender.representedObject as? String { defaults.set(id, forKey: "microphone") }
+        else { defaults.removeObject(forKey: "microphone") }
+        prepareMicrophone()
+    }
+
+    func prepareMicrophone() {
+        control.async { if let device = chosenMicrophone() { _ = self.recorder.use(device) } }
+    }
+
+    @objc func showSettings() { settings.show() }
+
     func flagsChanged(_ event: NSEvent) {
         guard event.keyCode == fnKeyCode else { return }
         if event.modifierFlags.contains(.function) { startRecording() } else { stopRecording() }
     }
 
     func startRecording() {
-        guard enabled, !busy, recorder == nil else { return }
-        let settings: [String: Any] = [AVFormatIDKey: kAudioFormatLinearPCM, AVSampleRateKey: 16000,
-                                       AVNumberOfChannelsKey: 1, AVLinearPCMBitDepthKey: 16,
-                                       AVLinearPCMIsFloatKey: false, AVLinearPCMIsBigEndianKey: false]
-        guard let newRecorder = try? AVAudioRecorder(url: audioURL, settings: settings), newRecorder.record() else {
-            refresh("Microphone unavailable")
+        guard enabled, !busy, !recording else { return }
+        guard let device = chosenMicrophone() else {
+            refresh("No microphone found")
             return
         }
-        recorder = newRecorder
+        recording = true
         startedAt = Date()
         otherKeyPressed = false
         setIcon("mic.fill", tint: .systemRed)
+        if preference("sounds", false) { NSSound(named: "Tink")?.play() }
+        if preference("overlay", true) { overlay.show(recording: true) }
+        control.async {
+            guard !self.recorder.start(device) else { return }
+            DispatchQueue.main.async {
+                self.recording = false
+                self.overlay.hide()
+                self.refresh("Microphone unavailable")
+            }
+        }
     }
 
     func stopRecording() {
-        guard let finished = recorder else { return }
-        finished.stop()
-        recorder = nil
-        if otherKeyPressed || Date().timeIntervalSince(startedAt) < 0.3 {
-            refresh(statusLine.title)
-            return
+        guard recording else { return }
+        recording = false
+        if preference("sounds", false) { NSSound(named: "Pop")?.play() }
+        let tooShort = otherKeyPressed || Date().timeIntervalSince(startedAt) < 0.3
+        control.async {
+            let result = self.recorder.stop()
+            DispatchQueue.main.async {
+                if tooShort || result.pcm.isEmpty {
+                    self.overlay.hide()
+                    self.refresh(self.statusLine.title)
+                } else if preference("skipSilence", true) && result.loudest < silenceLevel {
+                    self.overlay.hide()
+                    self.refresh("Skipped: no speech heard")
+                } else {
+                    self.transcribe(wav(result.pcm))
+                }
+            }
         }
-        transcribe()
     }
 
-    func transcribe() {
+    func transcribe(_ audio: Data) {
         guard let config = try? JSONDecoder().decode(Config.self, from: Data(contentsOf: configURL)),
-              let url = URL(string: config.endpoint + "/transcribe"),
-              let audio = try? Data(contentsOf: audioURL) else {
-            refresh("Not paired with the bridge")
-            NSSound.beep()
+              let url = URL(string: config.endpoint + "/transcribe") else {
+            finish("Not paired with the bridge", failed: true)
             return
         }
         busy = true
         setIcon("ellipsis.circle")
+        if preference("overlay", true) { overlay.show(recording: false) }
         var request = URLRequest(url: url, timeoutInterval: 120)
         request.httpMethod = "POST"
         request.setValue("Bearer \(config.token)", forHTTPHeaderField: "Authorization")
@@ -90,16 +485,24 @@ final class App: NSObject, NSApplicationDelegate {
             let reply = data.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
             DispatchQueue.main.async {
                 self.busy = false
-                try? FileManager.default.removeItem(at: self.audioURL)
                 if let text = reply?["text"] as? String {
-                    if !text.isEmpty { self.paste(text) }
-                    self.refresh("Hold Fn to dictate")
+                    if !text.isEmpty {
+                        self.paste(text)
+                        self.history.insert(text, at: 0)
+                        self.history = Array(self.history.prefix(10))
+                    }
+                    self.finish("Hold Fn to dictate", failed: false)
                 } else {
-                    self.refresh((reply?["error"] as? String) ?? error?.localizedDescription ?? "The bridge didn't answer")
-                    NSSound.beep()
+                    self.finish((reply?["error"] as? String) ?? error?.localizedDescription ?? "The bridge didn't answer", failed: true)
                 }
             }
         }.resume()
+    }
+
+    func finish(_ message: String, failed: Bool) {
+        overlay.hide()
+        refresh(message)
+        if failed { NSSound.beep() }
     }
 
     // Paste through the clipboard, then put back what was on it.
@@ -133,12 +536,12 @@ final class App: NSObject, NSApplicationDelegate {
         statusLine.title = message
         enabledItem.state = enabled ? .on : .off
         loginItem.state = SMAppService.mainApp.status == .enabled ? .on : .off
-        if recorder == nil && !busy { setIcon(enabled ? "mic" : "mic.slash") }
+        if !recording && !busy { setIcon(enabled ? "mic" : "mic.slash") }
     }
 
     @objc func toggleEnabled() {
         enabled.toggle()
-        UserDefaults.standard.set(enabled, forKey: "enabled")
+        defaults.set(enabled, forKey: "enabled")
         refresh(enabled ? "Hold Fn to dictate" : "Off")
     }
 

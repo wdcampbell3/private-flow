@@ -37,6 +37,46 @@ def clean_pause_ellipses(text):
         return " "
     return _PAUSE_ELLIPSES.sub(replacement, text)
 
+# Text settings, from settings.json in the state folder (the Mac app's Settings
+# window edits it). Read on every request so edits apply at once.
+SETTINGS_DEFAULTS = {'words': [], 'remove_fillers': True, 'spoken_punctuation': True, 'spoken_emoji': True}
+
+def load_settings(state_dir):
+    path = Path(state_dir) / 'settings.json'
+    settings = dict(SETTINGS_DEFAULTS)
+    if path.exists():
+        settings.update(json.loads(path.read_text()))
+    return settings
+
+# "um", "uh" and the like, with the commas around them. A filler that opens a
+# sentence goes and the next word gets its capital letter.
+_FILLER = re.compile(r'(,?)[ \t]*\b(?:um+|uh+|uhm+|erm+|hmm+)\b([.,!?]?)[ \t]*', re.IGNORECASE)
+
+def remove_fillers(text):
+    def replacement(match):
+        before = match.string[:match.start()].rstrip()
+        if not before or before[-1] in '.!?\n':
+            return (' ' if before and not match.string[:match.start()].endswith('\n') else '') + '\0'
+        return (match.group(2) if match.group(2) in '.!?' else '') + ' '
+    text = _FILLER.sub(replacement, text)
+    text = re.sub(r'\0+(\w?)', lambda match: match.group(1).upper(), text)
+    text = re.sub(r'[ \t]+([.,!?])', r'\1', text)
+    return re.sub(r'[ \t]{2,}', ' ', text).strip()
+
+# Custom words keep their spelling: "team central" -> "TeamCentral",
+# "gnv ai" -> "GNV.AI". All-lowercase words ("queue") are only a hint to the
+# model, so a capital at the start of a sentence stays.
+def custom_word_spelling(text, words):
+    for word in sorted(words, key=len, reverse=True):
+        if word.isalpha() and word.islower():
+            continue
+        parts = [part for part in re.split(r'[\s.\-]+|(?<=[a-z])(?=[A-Z])', word) if part]
+        if not parts:
+            continue
+        pattern = r'(?<!\w)' + r'[ .\-]?'.join(map(re.escape, parts)) + r'(?!\w)'
+        text = re.sub(pattern, word, text, flags=re.IGNORECASE)
+    return text
+
 # Spoken phrases swapped for text, from replacements.json in the state folder,
 # e.g. {"smiley face": "🙂"}. Read on every request so edits apply at once.
 # A comma the model put before the phrase (a pause, not punctuation) goes too.
@@ -44,7 +84,8 @@ def apply_replacements(text, state_dir):
     path = Path(state_dir) / 'replacements.json'
     if not path.exists():
         return text
-    for phrase, value in json.loads(path.read_text()).items():
+    # Longest phrase first, so "rocket ship emoji" wins over "ship emoji".
+    for phrase, value in sorted(json.loads(path.read_text()).items(), key=lambda item: -len(item[0])):
         words = r'[.,!?]?[\s-]+'.join(map(re.escape, phrase.split()))
         text = re.sub(rf'(,?[ \t]*)\b{words}\b[.,!?]?', lambda match: (' ' if match.group(1) else '') + value, text, flags=re.IGNORECASE)
     return text
@@ -268,8 +309,17 @@ class Handler(BaseHTTPRequestHandler):
                 source = Path(directory) / 'audio.wav'
                 source.write_bytes(data)
                 os.chmod(source, 0o600)
+                settings = load_settings(self.server.state_dir)
+                if hasattr(self.server.engine, 'words'):
+                    self.server.engine.words = settings['words']
                 text = clean_pause_ellipses(self.server.engine.transcribe(source, directory).strip())
-                text = spoken_punctuation(spoken_emoji(apply_replacements(text, self.server.state_dir)))
+                if settings['remove_fillers']:
+                    text = remove_fillers(text)
+                text = apply_replacements(custom_word_spelling(text, settings['words']), self.server.state_dir)
+                if settings['spoken_emoji']:
+                    text = spoken_emoji(text)
+                if settings['spoken_punctuation']:
+                    text = spoken_punctuation(text)
             self.reply(200, {'text': text})
         except (SettingsError, EngineError) as error:
             self.reply(503, {'error': str(error)})
