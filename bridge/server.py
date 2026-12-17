@@ -63,8 +63,8 @@ def remove_fillers(text):
     text = re.sub(r'[ \t]+([.,!?])', r'\1', text)
     return re.sub(r'[ \t]{2,}', ' ', text).strip()
 
-# Custom words keep their spelling: "team central" -> "TeamCentral",
-# "gnv ai" -> "GNV.AI". All-lowercase words ("queue") are only a hint to the
+# Custom words keep their spelling: "north star" -> "NorthStar",
+# "acme io" -> "Acme.io". All-lowercase words ("queue") are only a hint to the
 # model, so a capital at the start of a sentence stays.
 def echoes_custom_words(text, words):
     # With no speech, Qwen reads back its hotword prompt: a comma list of the custom words.

@@ -38,9 +38,9 @@ class SettingsTests(unittest.TestCase):
     def test_defaults_and_overrides(self):
         with tempfile.TemporaryDirectory() as state:
             self.assertEqual(load_settings(state)['words'], [])
-            (Path(state)/'settings.json').write_text(json.dumps({'words': ['GNV.AI'], 'spoken_emoji': False}))
+            (Path(state)/'settings.json').write_text(json.dumps({'words': ['Acme.io'], 'spoken_emoji': False}))
             settings = load_settings(state)
-            self.assertEqual((settings['words'], settings['spoken_emoji'], settings['remove_fillers']), (['GNV.AI'], False, True))
+            self.assertEqual((settings['words'], settings['spoken_emoji'], settings['remove_fillers']), (['Acme.io'], False, True))
 
     def test_longest_replacement_wins(self):
         with tempfile.TemporaryDirectory() as state:
@@ -58,28 +58,28 @@ class FillerTests(unittest.TestCase):
         self.assertEqual(remove_fillers('umbrella and uhaul stay'), 'umbrella and uhaul stay')
 
 class EchoTests(unittest.TestCase):
-    words = ['Agent Otto', 'GNV.AI', 'VPS', 'Claude', 'Codex']
+    words = ['Alpha Team', 'Acme.io', 'VPS', 'Claude', 'Codex']
 
     def test_word_list_read_back_is_dropped(self):
-        self.assertTrue(echoes_custom_words('Agent Otto, GNV.AI, VPS, Claude, Codex', self.words))
-        self.assertTrue(echoes_custom_words('Agent Otto, GNV.AI, VPS.', self.words))
+        self.assertTrue(echoes_custom_words('Alpha Team, Acme.io, VPS, Claude, Codex', self.words))
+        self.assertTrue(echoes_custom_words('Alpha Team, Acme.io, VPS.', self.words))
 
     def test_real_dictation_is_kept(self):
         self.assertFalse(echoes_custom_words('Claude and Codex', self.words))
         self.assertFalse(echoes_custom_words('Claude, Codex', self.words))
-        self.assertFalse(echoes_custom_words('I asked Claude, Codex, and Agent Otto to help.', self.words))
+        self.assertFalse(echoes_custom_words('I asked Claude, Codex, and Alpha Team to help.', self.words))
 
 
 class CustomWordTests(unittest.TestCase):
-    WORDS = ['GNV.AI', 'GNV', 'ProjectFresh', 'TeamCentral', 'Grok Bot', 'Grok', 'n8n', 'queue']
+    WORDS = ['Acme.io', 'Acme', 'NorthStar', 'PaperTrail', 'Sky Bot', 'Sky', 'n8n', 'queue']
 
     def test_spelling_and_spacing_are_fixed(self):
-        self.assertEqual(custom_word_spelling('Project Fresh is on Team Central.', self.WORDS), 'ProjectFresh is on TeamCentral.')
-        self.assertEqual(custom_word_spelling('Grokbot uses grok and N8N on gnv ai', self.WORDS), 'Grok Bot uses Grok and n8n on GNV.AI')
+        self.assertEqual(custom_word_spelling('North Star is on Paper Trail.', self.WORDS), 'NorthStar is on PaperTrail.')
+        self.assertEqual(custom_word_spelling('Skybot uses sky and N8N on acme io', self.WORDS), 'Sky Bot uses Sky and n8n on Acme.io')
 
     def test_lowercase_words_and_longer_words_are_left(self):
         self.assertEqual(custom_word_spelling('Queue it up.', self.WORDS), 'Queue it up.')
-        self.assertEqual(custom_word_spelling('projectfreshness stays', self.WORDS), 'projectfreshness stays')
+        self.assertEqual(custom_word_spelling('northstars stays', self.WORDS), 'northstars stays')
 
 class SpokenPunctuationTests(unittest.TestCase):
     # Raw Qwen3-ASR output for dictated punctuation words.

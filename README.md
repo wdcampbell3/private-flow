@@ -2,6 +2,20 @@
 
 Android floating-bubble dictation, transcribed by Whisper on your own computer (macOS or Linux), never in the cloud.
 
+> **About this fork.** It adds three things to [David Guttman's Private Flow](https://github.com/davidguttman/private-flow):
+>
+> - A **Qwen3-ASR engine** for Apple Silicon.
+> - **Text clean-up in the bridge:** custom words, filler removal, spoken punctuation and emoji, replacements.
+> - A **Mac menu bar app**: hold Fn to dictate anywhere on the Mac.
+>
+> | Piece | Runs on | Folder |
+> | --- | --- | --- |
+> | Android app (phone) | Android | `app/` |
+> | Bridge (does the transcribing) | Mac, Linux or VPS | `bridge/` |
+> | Mac app (hold Fn) | macOS 14+ | `mac/` |
+>
+> There is no iPhone app; one would be a separate project. Setup for the fork's additions is in [docs/mac-and-qwen.md](docs/mac-and-qwen.md). Ideas not built yet are in [docs/roadmap.md](docs/roadmap.md). Everything below is the upstream documentation and still applies.
+
 ## What this version does
 
 - Keeps your existing keyboard.

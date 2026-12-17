@@ -83,20 +83,7 @@ class FlowAccessibilityService : AccessibilityService() {
     private fun syncFocus() {
         if(!Settings.canDrawOverlays(this)) { hide(); return }
         val n=focused()
-        debugFocus(n) // TEMP: Beeper diagnosis
         if(eligible(n) && windows.any { it.type==AccessibilityWindowInfo.TYPE_INPUT_METHOD })show() else hide()
-    }
-    // TEMP: Beeper diagnosis. Logs what the bubble sees, only when it changes.
-    private var lastDebug=""
-    private fun debugFocus(n:AccessibilityNodeInfo?) {
-        fun d(x:AccessibilityNodeInfo?)= if(x==null)"null" else "pkg=${x.packageName} cls=${x.className} id=${x.viewIdResourceName} editable=${x.isEditable} focused=${x.isFocused} visible=${x.isVisibleToUser} password=${x.isPassword} inputType=0x${Integer.toHexString(x.inputType)} setText=${x.actionList.any { it.id==AccessibilityNodeInfo.ACTION_SET_TEXT }} children=${x.childCount}"
-        val editables=mutableListOf<String>()
-        fun walk(x:AccessibilityNodeInfo?,depth:Int) { if(x==null||depth>40||editables.size>5)return
-            if(x.isEditable || x.className?.contains("EditText")==true || x.actionList.any { it.id==AccessibilityNodeInfo.ACTION_SET_TEXT })editables+=d(x)
-            for(i in 0 until x.childCount)walk(x.getChild(i),depth+1) }
-        walk(rootInActiveWindow,0)
-        val msg="ime=${windows.any { it.type==AccessibilityWindowInfo.TYPE_INPUT_METHOD }} activeRoot=${rootInActiveWindow?.packageName} eligible=${eligible(n)} focused={${d(n)}} editablesInActiveWindow=$editables"
-        if(msg!=lastDebug) { lastDebug=msg; android.util.Log.i("PFDebug",msg) }
     }
     private fun dp(v:Float)=(v*resources.displayMetrics.density).roundToInt()
     private fun bubbleYBounds():Pair<Int,Int> {
