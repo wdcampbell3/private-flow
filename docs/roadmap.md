@@ -29,6 +29,7 @@ These were considered while building the Mac app and the text clean-up. Nothing 
 
 - **Mac-first, VPS fallback.** Use the Mac when it's awake. Otherwise use an always-on Linux VPS running whisper.cpp `small.en`. The simplest version is a second bridge on the VPS, with clients trying the Mac first.
 - **Qwen3-ASR in the installer.** Add `./bridge/install.sh --engine qwen3-asr` to create the virtual environment, download the model and write the LaunchAgent. That would replace the manual steps in [mac-and-qwen.md](mac-and-qwen.md).
+- **Merge upstream 0.7 and 0.8.** This fork is based on 0.6.1. A trial merge conflicts in six files, including `bridge/server.py` and `bridge/engines.py`, and upstream's filler-word removal overlaps the fork's.
 - **Streaming partial results.** Show words while you're still talking. This needs a streaming-capable model path.
 
 ## Other clients

@@ -15,6 +15,8 @@ Android floating-bubble dictation, transcribed by Whisper on your own computer (
 > | Mac app (hold Fn) | macOS 14+ | `mac/` |
 >
 > There is no iPhone app; one would be a separate project. Setup for the fork's additions is in [docs/mac-and-qwen.md](docs/mac-and-qwen.md). Ideas not built yet are in [docs/roadmap.md](docs/roadmap.md). Everything below is the upstream documentation and still applies.
+>
+> This fork is based on upstream **0.6.1**. Upstream's 0.7 and 0.8 releases (the phone's Bluetooth mic handling and bubble mic status, and upstream's own filler-word removal) aren't merged here yet. Licensing is upstream's; see [License](#license).
 
 <p align="center">
   <img src="docs/images/mac-app.png" alt="The Mac app's menu and Settings window: custom words, replacements and text options" width="420">
