@@ -179,7 +179,10 @@ Relaunch the app after granting Accessibility.
 
 **Use it:**
 
-- Hold **Fn**, speak, let go. The text is pasted at the cursor with a trailing space, so the next dictation starts cleanly.
+- Hold **Fn**, speak, let go. The text is pasted at the cursor and fitted to the text around it (see [Text clean-up](#text-clean-up), step 6):
+  - A space is added before it when it would run into a word, and after it unless a space or punctuation already follows.
+  - Inside a sentence, it starts lowercase and loses the model's final period.
+  - Where the field can't be read (Terminal, some Electron apps), it's pasted as-is with a trailing space.
 - Presses shorter than 0.3 s, or Fn held together with another key, are ignored.
 - **Menu:**
   - Status line.
@@ -201,13 +204,18 @@ The bridge applies these steps to every transcript, from the phone and the Mac a
 3. **Custom words get their exact spelling.** For example, "north star" or "North-Star" becomes `NorthStar`, and "acme io" becomes `Acme.io`. All-lowercase words are only a hint to the model and are never rewritten.
 4. **Replacements.** Your own phrase → text pairs are applied, longest phrase first.
 5. **Spoken emoji.** "fire emoji" → 🔥 and "thumbs up emoji" → 👍. Any Unicode emoji name works, as long as you say "emoji" after it.
-6. **Spoken punctuation.** The words "period", "full stop", "comma", "question mark", "exclamation mark/point", "colon" and "semicolon" become the marks. "new line" and "new paragraph" become line breaks. After a spoken comma, colon or semicolon, the next word is lowercased, since the pause often makes the model start a new sentence. "I", acronyms and custom words keep their capitals.
+6. **Fitted to the cursor (Mac only).** The model punctuates every recording as a whole sentence. The Mac app sends the text on either side of the cursor, and the bridge uses it:
+   - **Final period:** dropped when the text continues after the cursor with a lowercase word, so "Let's also| look at this." plus "And also the" gives "Let's also and also the look at this." At the end of a line or field, it's dropped only from dictations of three words or fewer, so "For example" stays a fragment. Abbreviations like "U.S." keep it, and `?` and `!` are never touched.
+   - **First capital:** lowercased when the cursor is inside a sentence. "I", acronyms and custom words keep their capitals.
+   - **Say "period" to force one.** This step runs before spoken punctuation, so a spoken period is always kept.
+   - Clients that send no context (the phone) get the text unchanged.
+7. **Spoken punctuation.** The words "period", "full stop", "comma", "question mark", "exclamation mark/point", "colon" and "semicolon" become the marks. "new line" and "new paragraph" become line breaks. After a spoken comma, colon or semicolon, the next word is lowercased, since the pause often makes the model start a new sentence. "I", acronyms and custom words keep their capitals.
 
 Three more rules apply:
 
 - **No comma before an emoji or replacement.** A comma the model puts right before one is dropped, so "Off we go, rocket emoji" becomes "Off we go 🚀".
 - **Empty recordings are dropped.** With no speech, Qwen tends to read back its list of custom words. The bridge returns nothing for any result that is mostly a comma-separated run of three or more custom words.
-- **The text from your own words is kept.** Steps 5 and 6 can each be switched off.
+- **The text from your own words is kept.** Steps 5 and 7 can each be switched off.
 
 All settings live in `~/.local/share/private-flow/` and are re-read on every request, so changes apply to the next dictation without a restart:
 
@@ -251,6 +259,7 @@ The Mac-only switches (skip silent recordings, overlay, start/stop sounds) are s
   - On the Mac the token sits in `config.json` with mode 600.
   - To revoke all clients, stop the bridge, delete `~/.local/share/private-flow/devices.json`, start it again and re-pair.
 - **Pairing codes are single-use and expire after 15 minutes.** The bridge log shows the current code, so treat the log as private.
+- **The Mac app reads a little of the field you're dictating into.** Up to 80 characters on each side of the cursor are sent to the bridge with the recording, to fit the text in, and aren't stored. Password fields are never read.
 - **The Mac app keeps no history on disk.** "Recent" is in memory and disappears when the app quits. During a paste, the clipboard is borrowed and then restored.
 - **What a public repo contains.** It has no tokens, addresses or personal settings. Your custom words, replacements and pairing state live outside the repo, in `~/.local/share/private-flow/`.
 

@@ -245,6 +245,59 @@ func wav(_ pcm: Data) -> Data {
 }
 
 // Bars showing the last few loudness readings.
+// The text on either side of the cursor in the focused field, read through
+// Accessibility. A nil side couldn't be read (Terminal, some Electron apps), and
+// password fields are never read. The bridge uses it to decide the final period
+// and the first capital; the app uses it for the spaces around the pasted text.
+struct CursorContext { var before: String?; var after: String? }
+
+func cursorContext() -> CursorContext {
+    let system = AXUIElementCreateSystemWide()
+    AXUIElementSetMessagingTimeout(system, 0.25)
+    var focused: CFTypeRef?
+    guard AXUIElementCopyAttributeValue(system, kAXFocusedUIElementAttribute as CFString, &focused) == .success,
+          let focused, CFGetTypeID(focused) == AXUIElementGetTypeID() else { return CursorContext() }
+    let field = focused as! AXUIElement
+    var role: CFTypeRef?, subrole: CFTypeRef?, rangeValue: CFTypeRef?, value: CFTypeRef?
+    AXUIElementCopyAttributeValue(field, kAXRoleAttribute as CFString, &role)
+    AXUIElementCopyAttributeValue(field, kAXSubroleAttribute as CFString, &subrole)
+    guard [kAXTextFieldRole, kAXTextAreaRole, kAXComboBoxRole].contains(role as? String ?? ""),
+          subrole as? String != kAXSecureTextFieldSubrole else { return CursorContext() }
+    var range = CFRange()
+    guard AXUIElementCopyAttributeValue(field, kAXSelectedTextRangeAttribute as CFString, &rangeValue) == .success,
+          let rangeValue, CFGetTypeID(rangeValue) == AXValueGetTypeID(),
+          AXValueGetValue(rangeValue as! AXValue, .cfRange, &range),
+          AXUIElementCopyAttributeValue(field, kAXValueAttribute as CFString, &value) == .success,
+          let text = (value as? String).map({ $0 as NSString }),
+          range.location >= 0, range.length >= 0, range.location + range.length <= text.length else { return CursorContext() }
+    let end = range.location + range.length
+    let start = max(0, range.location - 80)
+    return CursorContext(before: text.substring(with: NSRange(location: start, length: range.location - start)),
+                         after: text.substring(with: NSRange(location: end, length: min(80, text.length - end))))
+}
+
+// The X-Cursor-Context header: "before=…&after=…", leaving out a side that couldn't be read.
+func contextHeader(_ context: CursorContext) -> String {
+    let plain = CharacterSet(charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~")
+    let sides = [("before", context.before), ("after", context.after)].compactMap { name, text in
+        text?.addingPercentEncoding(withAllowedCharacters: plain).map { "\(name)=\($0)" }
+    }
+    return sides.isEmpty ? "unknown=1" : sides.joined(separator: "&")
+}
+
+// A space before the text when it would run into a word, and one after unless a
+// space or punctuation already follows.
+func spaced(_ text: String, _ context: CursorContext) -> String {
+    var result = text
+    if let last = context.before?.last, !last.isWhitespace, !"([{\"'“‘/".contains(last),
+       let first = result.first, !",.;:!?)]}".contains(first) {
+        result = " " + result
+    }
+    if result.hasSuffix("\n") { return result }
+    if let next = context.after?.first, next.isWhitespace || ",.;:!?)]}".contains(next) { return result }
+    return result + " "
+}
+
 final class LevelView: NSView {
     var levels = [Float](repeating: -160, count: 14)
     func push(_ level: Float) { levels.removeFirst(); levels.append(level); needsDisplay = true }
@@ -601,6 +654,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
         recording = false
         if preference("sounds", false) { NSSound(named: "Pop")?.play() }
         let tooShort = otherKeyPressed || Date().timeIntervalSince(startedAt) < 0.3
+        let context = cursorContext()
         control.async {
             let result = self.recorder.stop()
             DispatchQueue.main.async {
@@ -611,13 +665,13 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
                     self.overlay.hide()
                     self.refresh("Skipped: no speech heard")
                 } else {
-                    self.transcribe(wav(result.pcm))
+                    self.transcribe(wav(result.pcm), context)
                 }
             }
         }
     }
 
-    func transcribe(_ audio: Data) {
+    func transcribe(_ audio: Data, _ context: CursorContext) {
         guard let config = try? JSONDecoder().decode(Config.self, from: Data(contentsOf: configURL)),
               let url = URL(string: config.endpoint + "/transcribe") else {
             finish("Not paired with the bridge", failed: true)
@@ -630,14 +684,14 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
         request.httpMethod = "POST"
         request.setValue("Bearer \(config.token)", forHTTPHeaderField: "Authorization")
         request.setValue("audio/wav", forHTTPHeaderField: "Content-Type")
+        request.setValue(contextHeader(context), forHTTPHeaderField: "X-Cursor-Context")
         URLSession.shared.uploadTask(with: request, from: audio) { data, _, error in
             let reply = data.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
             DispatchQueue.main.async {
                 self.busy = false
                 if let text = reply?["text"] as? String {
                     if !text.isEmpty {
-                        // A trailing space keeps the next dictation from running into this one.
-                        self.paste(text.hasSuffix("\n") ? text : text + " ")
+                        self.paste(spaced(text, context))
                         self.history.insert(text, at: 0)
                         self.history = Array(self.history.prefix(10))
                     }

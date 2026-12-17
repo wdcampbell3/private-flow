@@ -9,7 +9,7 @@ These were considered while building the Mac app and the text clean-up. Nothing 
 - **Cancel a recording.** Press Esc while holding to throw the recording away. The phone has an X for this.
 - **Pairing screen.** Show the pairing code or QR entry in the app, instead of writing `config.json` by hand.
 - **Ranked microphones with automatic fallback.** The phone app keeps a preference list and falls back when a headset disconnects. The Mac app picks one input, or the system default with Bluetooth inputs swapped for the built-in mic.
-- **Context-aware insertion.** The phone app reads the text around the cursor. It lowercases the first letter mid-sentence, keeps capitals after `. ! ?`, and copies the text instead of inserting it if the field changed while transcribing. The Mac app always pastes the text as-is with a trailing space. Reading the focused field through the Accessibility API would allow the same rules on the Mac.
+- **Context-aware insertion in more apps.** The Mac app fits the text to the cursor wherever the focused field exposes its text through Accessibility. Electron apps such as Slack often don't unless they're asked to turn accessibility on; Terminal never does.
 - **Skip secure fields.** The phone hides its bubble in password, number and phone fields. The Mac app could refuse to paste when a secure text field has focus.
 - **Mute other audio while dictating.** Pause or duck music and video while Fn is held.
 - **Optional saved history.** "Recent" is in memory only, by design. An opt-in history kept on disk, with a set lifetime, would survive restarts.
@@ -17,6 +17,7 @@ These were considered while building the Mac app and the text clean-up. Nothing 
 
 ## Text clean-up (bridge, so it helps every client)
 
+- **Cursor fitting on the phone.** The phone already lowercases the first word mid-sentence. Sending the `X-Cursor-Context` header, as the Mac app does, would also drop the model's final period inside a sentence. This changes upstream's Android code.
 - **Smart capitalisation.** Capitalise after spoken punctuation and line breaks. Fix "i" to "I".
 - **Spoken lists.** "Bullet point …", or "number one … number two …", become a formatted list.
 - **Repeated-word cleanup.** "the the" becomes "the", and false starts like "I want, I want to" become "I want to".

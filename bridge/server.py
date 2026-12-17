@@ -138,12 +138,15 @@ _SPOKEN_BREAKS = {'new line': '\n', 'new paragraph': '\n\n'}
 # The pause before a spoken comma, colon or semicolon often makes the model start
 # a new sentence, so the next word is lowercased again ("touch, Let's" -> "touch,
 # let's"). "I" and its contractions, acronyms and the custom words keep their capitals.
+def _lowercase(word, keep):
+    if re.fullmatch(r"[A-Z][a-z'’]*", word) and not re.fullmatch(r"I(?:['’][a-z]+)?", word) and word not in keep:
+        return word.lower()
+    return word
+
 def _lowercase_after(mark, keep):
     def replace(match):
         space, word = match.group(1) or '', match.group(2) or ''
-        if re.fullmatch(r"[A-Z][a-z'’]*", word) and not re.fullmatch(r"I(?:['’][a-z]+)?", word) and word not in keep:
-            word = word.lower()
-        return mark + space + word
+        return mark + space + _lowercase(word, keep)
     return replace
 
 def spoken_punctuation(text, keep=()):
@@ -157,6 +160,53 @@ def spoken_punctuation(text, keep=()):
     for spoken, mark in _SPOKEN_BREAKS.items():
         words = r'[\s-]+'.join(spoken.split())
         text = re.sub(rf'[ \t]*\b{words}\b(?:[.,!?]|$)[ \t]*', mark, text, flags=re.IGNORECASE)
+    return text
+
+# Fitting the text to the cursor. A client that can read the text around the
+# cursor sends it as an X-Cursor-Context header, "before=…&after=…" percent-encoded,
+# leaving out a side it couldn't read. The model punctuates every recording as a
+# whole sentence; these rules undo that when the text lands inside one. Clients
+# that send no header (the phone) get the text unchanged.
+_SHORT_DICTATION = 3  # words; a dictation this short loses the model's final period
+_LINE_BREAKS = '\n\r  '
+
+def cursor_context(header):
+    if header is None:
+        return None
+    fields = urllib.parse.parse_qs(header, keep_blank_values=True)
+    return {side: fields[side][0] for side in ('before', 'after') if side in fields}
+
+def _mid_sentence(before):
+    for c in reversed(before):
+        if c in _LINE_BREAKS:
+            return False
+        if c.isspace() or c in '"\'“”‘’«»‹›()[]{}':
+            continue
+        return c not in '.!?'
+    return False  # start of the field
+
+def _next_sentence(after):
+    """Whether the text after the cursor starts a new sentence (a capitalised word)."""
+    word = re.match(r"[ \t]*([\w'’]+)", after)
+    return bool(word and re.fullmatch(r"[A-Z][a-z'’]*", word.group(1)) and not re.fullmatch(r"I(?:['’][a-z]+)?", word.group(1)))
+
+def _ends_line(after):
+    rest = after.lstrip(' \t')
+    return not rest or rest[0] in _LINE_BREAKS
+
+def fit_to_cursor(text, context, keep=()):
+    """Run before spoken punctuation, so a spoken "period" is never dropped."""
+    before, after = context.get('before'), context.get('after')
+    # The final period, unless it belongs to an abbreviation like "U.S." or "e.g.".
+    if re.search(r'(?:^|\s)[^\s.]+\.$', text):
+        if after is not None and not _ends_line(after):
+            drop = not _next_sentence(after)
+        else:
+            drop = len(re.findall(r"[\w'’]+", text)) <= _SHORT_DICTATION
+        if drop:
+            text = text[:-1]
+    if before is not None and _mid_sentence(before):
+        text = re.sub(r"^(\W*)([\w'’]+)", lambda m: m.group(1) + _lowercase(m.group(2), set(keep)), text, count=1)
     return text
 
 PAIRING_SECONDS = 900
@@ -341,6 +391,9 @@ class Handler(BaseHTTPRequestHandler):
                 text = apply_replacements(custom_word_spelling(text, settings['words']), self.server.state_dir)
                 if settings['spoken_emoji']:
                     text = spoken_emoji(text)
+                context = cursor_context(self.headers.get('X-Cursor-Context'))
+                if context is not None:
+                    text = fit_to_cursor(text, context, settings['words'])
                 if settings['spoken_punctuation']:
                     text = spoken_punctuation(text, settings['words'])
             self.reply(200, {'text': text})
