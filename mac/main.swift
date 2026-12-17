@@ -487,7 +487,8 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 self.busy = false
                 if let text = reply?["text"] as? String {
                     if !text.isEmpty {
-                        self.paste(text)
+                        // A trailing space keeps the next dictation from running into this one.
+                        self.paste(text.hasSuffix("\n") ? text : text + " ")
                         self.history.insert(text, at: 0)
                         self.history = Array(self.history.prefix(10))
                     }

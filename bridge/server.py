@@ -66,6 +66,13 @@ def remove_fillers(text):
 # Custom words keep their spelling: "team central" -> "TeamCentral",
 # "gnv ai" -> "GNV.AI". All-lowercase words ("queue") are only a hint to the
 # model, so a capital at the start of a sentence stays.
+def echoes_custom_words(text, words):
+    # With no speech, Qwen reads back its hotword prompt: a comma list of the custom words.
+    pieces = [piece.strip(' .!?').lower() for piece in text.split(',')]
+    known = {word.lower() for word in words}
+    return len(pieces) >= 3 and sum(piece in known for piece in pieces) >= 0.8 * len(pieces)
+
+
 def custom_word_spelling(text, words):
     for word in sorted(words, key=len, reverse=True):
         if word.isalpha() and word.islower():
@@ -313,6 +320,8 @@ class Handler(BaseHTTPRequestHandler):
                 if hasattr(self.server.engine, 'words'):
                     self.server.engine.words = settings['words']
                 text = clean_pause_ellipses(self.server.engine.transcribe(source, directory).strip())
+                if echoes_custom_words(text, settings['words']):
+                    text = ''
                 if settings['remove_fillers']:
                     text = remove_fillers(text)
                 text = apply_replacements(custom_word_spelling(text, settings['words']), self.server.state_dir)

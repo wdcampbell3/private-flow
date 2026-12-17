@@ -9,7 +9,7 @@ import unittest
 from unittest.mock import patch
 import urllib.request
 import wave
-from server import (BridgeServer, apply_replacements, clean_pause_ellipses, custom_word_spelling, load_settings,
+from server import (BridgeServer, apply_replacements, clean_pause_ellipses, custom_word_spelling, echoes_custom_words, load_settings,
                     remove_fillers, spoken_emoji, spoken_punctuation)
 try:
     import emoji
@@ -56,6 +56,19 @@ class FillerTests(unittest.TestCase):
 
     def test_words_containing_fillers_stay(self):
         self.assertEqual(remove_fillers('umbrella and uhaul stay'), 'umbrella and uhaul stay')
+
+class EchoTests(unittest.TestCase):
+    words = ['Agent Otto', 'GNV.AI', 'VPS', 'Claude', 'Codex']
+
+    def test_word_list_read_back_is_dropped(self):
+        self.assertTrue(echoes_custom_words('Agent Otto, GNV.AI, VPS, Claude, Codex', self.words))
+        self.assertTrue(echoes_custom_words('Agent Otto, GNV.AI, VPS.', self.words))
+
+    def test_real_dictation_is_kept(self):
+        self.assertFalse(echoes_custom_words('Claude and Codex', self.words))
+        self.assertFalse(echoes_custom_words('Claude, Codex', self.words))
+        self.assertFalse(echoes_custom_words('I asked Claude, Codex, and Agent Otto to help.', self.words))
+
 
 class CustomWordTests(unittest.TestCase):
     WORDS = ['GNV.AI', 'GNV', 'ProjectFresh', 'TeamCentral', 'Grok Bot', 'Grok', 'n8n', 'queue']
