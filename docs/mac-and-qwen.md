@@ -184,7 +184,7 @@ Relaunch the app after granting Accessibility.
 - **Menu:**
   - Status line.
   - **Recent:** the last 10 dictations; click one to copy it. These are kept in memory only.
-  - **Microphone:** pick an input or System Default.
+  - **Microphone:** pick an input, or Automatic: the system default, except that a Bluetooth speaker or headset is skipped in favor of the built-in microphone.
   - **Enabled**.
   - **Start at Login**.
   - **Settings…** (⌘,).
@@ -199,7 +199,7 @@ The bridge applies these steps to every transcript, from the phone and the Mac a
 3. **Custom words get their exact spelling.** For example, "north star" or "North-Star" becomes `NorthStar`, and "acme io" becomes `Acme.io`. All-lowercase words are only a hint to the model and are never rewritten.
 4. **Replacements.** Your own phrase → text pairs are applied, longest phrase first.
 5. **Spoken emoji.** "fire emoji" → 🔥 and "thumbs up emoji" → 👍. Any Unicode emoji name works, as long as you say "emoji" after it.
-6. **Spoken punctuation.** The words "period", "full stop", "comma", "question mark", "exclamation mark/point", "colon" and "semicolon" become the marks. "new line" and "new paragraph" become line breaks.
+6. **Spoken punctuation.** The words "period", "full stop", "comma", "question mark", "exclamation mark/point", "colon" and "semicolon" become the marks. "new line" and "new paragraph" become line breaks. After a spoken comma, colon or semicolon, the next word is lowercased, since the pause often makes the model start a new sentence. "I", acronyms and custom words keep their capitals.
 
 Two more rules apply:
 

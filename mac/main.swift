@@ -3,6 +3,7 @@
 // same model and text rules, and the text is pasted into the focused app.
 import AppKit
 import AVFoundation
+import CoreAudio
 import ServiceManagement
 
 struct Config: Codable { var endpoint: String; var token: String }
@@ -37,7 +38,17 @@ func microphones() -> [AVCaptureDevice] {
 
 func chosenMicrophone() -> AVCaptureDevice? {
     if let id = defaults.string(forKey: "microphone"), let device = AVCaptureDevice(uniqueID: id) { return device }
-    return AVCaptureDevice.default(for: .audio)
+    return automaticMicrophone()
+}
+
+// The system default, unless that's a Bluetooth device (a speaker or headset that
+// macOS switched to on connecting): then the built-in microphone, if there is one.
+func automaticMicrophone() -> AVCaptureDevice? {
+    let systemDefault = AVCaptureDevice.default(for: .audio)
+    let transport = { (device: AVCaptureDevice) in UInt32(bitPattern: device.transportType) }
+    guard let device = systemDefault,
+          [kAudioDeviceTransportTypeBluetooth, kAudioDeviceTransportTypeBluetoothLE].contains(transport(device)) else { return systemDefault }
+    return microphones().first { transport($0) == kAudioDeviceTransportTypeBuiltIn } ?? systemDefault
 }
 
 // 16-kHz mono 16-bit PCM from the chosen microphone, with its loudness as it comes in.
@@ -389,10 +400,11 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
         microphoneItem.title = "Microphone: \(current?.localizedName ?? "none")"
         let list = microphoneItem.submenu!
         list.removeAllItems()
-        let systemDefault = NSMenuItem(title: "System Default (\(AVCaptureDevice.default(for: .audio)?.localizedName ?? "none"))",
-                                       action: #selector(chooseMicrophone(_:)), keyEquivalent: "")
-        systemDefault.state = defaults.string(forKey: "microphone") == nil ? .on : .off
-        list.addItem(systemDefault)
+        let automatic = NSMenuItem(title: "Automatic (\(automaticMicrophone()?.localizedName ?? "none"))",
+                                   action: #selector(chooseMicrophone(_:)), keyEquivalent: "")
+        automatic.toolTip = "The system default, but the built-in microphone instead of a Bluetooth one"
+        automatic.state = defaults.string(forKey: "microphone") == nil ? .on : .off
+        list.addItem(automatic)
         list.addItem(.separator())
         for device in microphones() {
             let item = NSMenuItem(title: device.localizedName, action: #selector(chooseMicrophone(_:)), keyEquivalent: "")

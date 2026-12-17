@@ -85,7 +85,7 @@ class SpokenPunctuationTests(unittest.TestCase):
     # Raw Qwen3-ASR output for dictated punctuation words.
     def test_word_and_model_punctuation_become_one_mark(self):
         self.assertEqual(spoken_punctuation("That's awesome! Exclamation mark. See you tomorrow. Period."),"That's awesome! See you tomorrow.")
-        self.assertEqual(spoken_punctuation('Are you coming? Question mark. I hope so. Comma. Maybe.'),'Are you coming? I hope so, Maybe.')
+        self.assertEqual(spoken_punctuation('Are you coming? Question mark. I hope so. Comma. Maybe.'),'Are you coming? I hope so, maybe.')
         self.assertEqual(spoken_punctuation('Love you, heart! Exclamation mark.'),'Love you, heart!')
 
     def test_mid_sentence_marks_and_line_breaks(self):
@@ -93,6 +93,13 @@ class SpokenPunctuationTests(unittest.TestCase):
         self.assertEqual(spoken_punctuation('Thanks for the update. Period. New paragraph. See you on Monday. Question mark.'),'Thanks for the update.\n\nSee you on Monday?')
         self.assertEqual(spoken_punctuation('First item. New line. Second item.'),'First item.\nSecond item.')
         self.assertEqual(spoken_punctuation('She had a new line of products ready.'),'She had a new line of products ready.')
+
+    def test_word_after_a_spoken_comma_is_lowercased(self):
+        self.assertEqual(spoken_punctuation("I'd love to get in touch. Comma. Let's see if it works next week."),"I'd love to get in touch, let's see if it works next week.")
+        self.assertEqual(spoken_punctuation('Thanks. Comma. I think so. Semicolon. We agree.'),'Thanks, I think so; we agree.')
+        self.assertEqual(spoken_punctuation("Sure. Comma. I'll call. Comma. VPS is up. Colon. NorthStar works."),"Sure, I'll call, VPS is up: NorthStar works.")
+        self.assertEqual(spoken_punctuation('Ask him. Comma. Claude knows.', ['Claude']),'Ask him, Claude knows.')
+        self.assertEqual(spoken_punctuation('Done. Period. Next one.'),'Done. Next one.')
 
     def test_word_used_in_a_sentence_is_kept(self):
         self.assertEqual(spoken_punctuation('My trial period ends Friday. Period.'),'My trial period ends Friday.')

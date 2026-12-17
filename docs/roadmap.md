@@ -8,7 +8,7 @@ These were considered while building the Mac app and the text clean-up. Nothing 
 - **Toggle mode.** Tap once to start and tap again to stop, as an alternative to holding. The phone app already offers both.
 - **Cancel a recording.** Press Esc while holding to throw the recording away. The phone has an X for this.
 - **Pairing screen.** Show the pairing code or QR entry in the app, instead of writing `config.json` by hand.
-- **Ranked microphones with automatic fallback.** The phone app keeps a preference list and falls back when a headset disconnects. The Mac app picks one input, or the system default.
+- **Ranked microphones with automatic fallback.** The phone app keeps a preference list and falls back when a headset disconnects. The Mac app picks one input, or the system default with Bluetooth inputs swapped for the built-in mic.
 - **Context-aware insertion.** The phone app reads the text around the cursor. It lowercases the first letter mid-sentence, keeps capitals after `. ! ?`, and copies the text instead of inserting it if the field changed while transcribing. The Mac app always pastes the text as-is with a trailing space. Reading the focused field through the Accessibility API would allow the same rules on the Mac.
 - **Skip secure fields.** The phone hides its bubble in password, number and phone fields. The Mac app could refuse to paste when a secure text field has focus.
 - **Mute other audio while dictating.** Pause or duck music and video while Fn is held.

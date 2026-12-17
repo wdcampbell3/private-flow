@@ -135,11 +135,25 @@ _SPOKEN_PUNCTUATION = {'period': '.', 'full stop': '.', 'comma': ',', 'question 
 # Line breaks keep the punctuation before them and drop the space after.
 _SPOKEN_BREAKS = {'new line': '\n', 'new paragraph': '\n\n'}
 
-def spoken_punctuation(text):
+# The pause before a spoken comma, colon or semicolon often makes the model start
+# a new sentence, so the next word is lowercased again ("touch, Let's" -> "touch,
+# let's"). "I" and its contractions, acronyms and the custom words keep their capitals.
+def _lowercase_after(mark, keep):
+    def replace(match):
+        space, word = match.group(1) or '', match.group(2) or ''
+        if re.fullmatch(r"[A-Z][a-z'’]*", word) and not re.fullmatch(r"I(?:['’][a-z]+)?", word) and word not in keep:
+            word = word.lower()
+        return mark + space + word
+    return replace
+
+def spoken_punctuation(text, keep=()):
     for spoken, mark in _SPOKEN_PUNCTUATION.items():
         words = r'[\s-]+'.join(spoken.split())
         ending = r'(?:[.,!?]|$)' if mark == '.' else r'[.,!?]?'
-        text = re.sub(rf'[ \t,.!?]*\b{words}\b{ending}', mark, text, flags=re.IGNORECASE)
+        if mark in ',:;':
+            text = re.sub(rf"[ \t,.!?]*\b{words}\b{ending}([ \t]+)?([\w'’]+)?", _lowercase_after(mark, set(keep)), text, flags=re.IGNORECASE)
+        else:
+            text = re.sub(rf'[ \t,.!?]*\b{words}\b{ending}', mark, text, flags=re.IGNORECASE)
     for spoken, mark in _SPOKEN_BREAKS.items():
         words = r'[\s-]+'.join(spoken.split())
         text = re.sub(rf'[ \t]*\b{words}\b(?:[.,!?]|$)[ \t]*', mark, text, flags=re.IGNORECASE)
@@ -328,7 +342,7 @@ class Handler(BaseHTTPRequestHandler):
                 if settings['spoken_emoji']:
                     text = spoken_emoji(text)
                 if settings['spoken_punctuation']:
-                    text = spoken_punctuation(text)
+                    text = spoken_punctuation(text, settings['words'])
             self.reply(200, {'text': text})
         except (SettingsError, EngineError) as error:
             self.reply(503, {'error': str(error)})
