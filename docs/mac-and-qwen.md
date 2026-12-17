@@ -201,8 +201,9 @@ The bridge applies these steps to every transcript, from the phone and the Mac a
 5. **Spoken emoji.** "fire emoji" → 🔥 and "thumbs up emoji" → 👍. Any Unicode emoji name works, as long as you say "emoji" after it.
 6. **Spoken punctuation.** The words "period", "full stop", "comma", "question mark", "exclamation mark/point", "colon" and "semicolon" become the marks. "new line" and "new paragraph" become line breaks. After a spoken comma, colon or semicolon, the next word is lowercased, since the pause often makes the model start a new sentence. "I", acronyms and custom words keep their capitals.
 
-Two more rules apply:
+Three more rules apply:
 
+- **No comma before an emoji or replacement.** A comma the model puts right before one is dropped, so "Off we go, rocket emoji" becomes "Off we go 🚀".
 - **Empty recordings are dropped.** With no speech, Qwen tends to read back its list of custom words. The bridge returns nothing for any result that is mostly a comma-separated run of three or more custom words.
 - **The text from your own words is kept.** Steps 5 and 6 can each be switched off.
 
