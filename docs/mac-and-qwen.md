@@ -270,4 +270,4 @@ The phone also has to be on the tailnet.
 
 ## Credits
 
-Private Flow, meaning the Android app, the bridge, pairing and the whisper.cpp and Voxtype engines, is by [David Guttman](https://github.com/davidguttman/private-flow). The Qwen3-ASR engine, text clean-up and the Mac app were added in this fork. They're offered back to the upstream project under whatever license it adopts.
+Private Flow, meaning the Android app, the bridge, pairing and the whisper.cpp and Voxtype engines, is by [David Guttman](https://github.com/davidguttman/private-flow). The Qwen3-ASR engine, text clean-up and the Mac app were added in this fork. They're offered back to the upstream project under its license, AGPL-3.0 (see `LICENSE`).
