@@ -16,6 +16,12 @@ Android floating-bubble dictation, transcribed by Whisper on your own computer (
 >
 > There is no iPhone app; one would be a separate project. Setup for the fork's additions is in [docs/mac-and-qwen.md](docs/mac-and-qwen.md). Ideas not built yet are in [docs/roadmap.md](docs/roadmap.md). Everything below is the upstream documentation and still applies.
 
+<p align="center">
+  <img src="docs/images/mac-app.png" alt="The Mac app's menu and Settings window: custom words, replacements and text options" width="420">
+  <img src="docs/images/android-app.png" alt="Text dictated on the Android phone with Private Flow" width="270">
+</p>
+<p align="center"><em>Left: the Mac app's menu and Settings window. Right: dictating on the phone.</em></p>
+
 ## What this version does
 
 - Keeps your existing keyboard.
