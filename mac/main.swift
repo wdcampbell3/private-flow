@@ -32,6 +32,45 @@ func writePrivateJSON(_ object: Any, to url: URL) throws {
     try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
 }
 
+enum IconState { case idle, recording, transcribing, disabled }
+
+// A padlock with a microphone (or, while transcribing, three dots) cut out of its body.
+// Drawn by hand for a short shackle and a tall body. Every state uses the same canvas,
+// so the menu bar doesn't shift when the box appears.
+func menuBarIcon(_ state: IconState) -> NSImage {
+    let canvas = NSSize(width: 26, height: 20), s: CGFloat = 17
+    let box: NSColor? = state == .recording ? .systemRed : state == .transcribing ? .systemGreen : nil
+    let image = NSImage(size: canvas, flipped: false) { rect in
+        let lock = NSImage(size: NSSize(width: s, height: s), flipped: false) { square in
+            NSColor.black.set()
+            NSBezierPath(roundedRect: NSRect(x: s * 0.14, y: s * 0.05, width: s * 0.72, height: s * 0.58), xRadius: s * 0.13, yRadius: s * 0.13).fill()
+            let shackle = NSBezierPath()
+            shackle.lineWidth = s * 0.095
+            shackle.move(to: NSPoint(x: s * 0.31, y: s * 0.60))
+            shackle.line(to: NSPoint(x: s * 0.31, y: s * 0.72))
+            shackle.appendArc(withCenter: NSPoint(x: s * 0.5, y: s * 0.72), radius: s * 0.19, startAngle: 180, endAngle: 0, clockwise: true)
+            shackle.line(to: NSPoint(x: s * 0.69, y: s * 0.60))
+            shackle.stroke()
+            let inner = NSImage(systemSymbolName: state == .transcribing ? "ellipsis" : "mic.fill", accessibilityDescription: nil)!
+                .withSymbolConfiguration(.init(pointSize: s * 0.36, weight: .bold))!
+            inner.draw(in: NSRect(x: (s - inner.size.width) / 2, y: s * 0.34 - inner.size.height / 2, width: inner.size.width, height: inner.size.height),
+                       from: .zero, operation: .destinationOut, fraction: 1)
+            if box != nil { NSColor.white.set(); square.fill(using: .sourceAtop) }
+            return true
+        }
+        if let box {
+            box.set()
+            NSBezierPath(roundedRect: rect, xRadius: 5, yRadius: 5).fill()
+        }
+        lock.draw(in: NSRect(x: (canvas.width - s) / 2, y: (canvas.height - s) / 2, width: s, height: s),
+                  from: .zero, operation: .sourceOver, fraction: state == .disabled ? 0.35 : 1)
+        return true
+    }
+    image.isTemplate = box == nil
+    image.accessibilityDescription = "Private Flow"
+    return image
+}
+
 func microphones() -> [AVCaptureDevice] {
     AVCaptureDevice.DiscoverySession(deviceTypes: [.microphone, .external], mediaType: .audio, position: .unspecified).devices
 }
@@ -316,14 +355,14 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
         defaults.set(skipSilence.state == .on, forKey: "skipSilence")
         defaults.set(overlay.state == .on, forKey: "overlay")
         defaults.set(sounds.state == .on, forKey: "sounds")
-        message.stringValue = "Saved. Applies to the next recording."
+        window.close()  // on a problem it returned above, leaving the window open with the message
     }
 
     @objc func closeWindow() { window.close() }
 }
 
 final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
-    let status = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+    let status = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
     let statusLine = NSMenuItem(title: "", action: nil, keyEquivalent: "")
     let recentItem = NSMenuItem(title: "Recent", action: nil, keyEquivalent: "")
     let microphoneItem = NSMenuItem(title: "Microphone", action: nil, keyEquivalent: "")
@@ -446,7 +485,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
         recording = true
         startedAt = Date()
         otherKeyPressed = false
-        setIcon("mic.fill", tint: .systemRed)
+        setIcon(.recording)
         if preference("sounds", false) { NSSound(named: "Tink")?.play() }
         if preference("overlay", true) { overlay.show(recording: true) }
         control.async {
@@ -487,7 +526,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
             return
         }
         busy = true
-        setIcon("ellipsis.circle")
+        setIcon(.transcribing)
         if preference("overlay", true) { overlay.show(recording: false) }
         var request = URLRequest(url: url, timeoutInterval: 120)
         request.httpMethod = "POST"
@@ -540,16 +579,17 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
 
-    func setIcon(_ symbol: String, tint: NSColor? = nil) {
-        status.button?.image = NSImage(systemSymbolName: symbol, accessibilityDescription: "Private Flow")
-        status.button?.contentTintColor = tint
+    // The padlock follows the menu bar's colours. Recording and transcribing draw their
+    // red and green boxes into the image itself: macOS ignores tints in the menu bar.
+    func setIcon(_ state: IconState) {
+        status.button?.image = menuBarIcon(state)
     }
 
     func refresh(_ message: String) {
         statusLine.title = message
         enabledItem.state = enabled ? .on : .off
         loginItem.state = SMAppService.mainApp.status == .enabled ? .on : .off
-        if !recording && !busy { setIcon(enabled ? "mic" : "mic.slash") }
+        if !recording && !busy { setIcon(enabled ? .idle : .disabled) }
     }
 
     @objc func toggleEnabled() {

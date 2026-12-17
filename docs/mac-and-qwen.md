@@ -188,6 +188,7 @@ Relaunch the app after granting Accessibility.
   - **Enabled**.
   - **Start at Login**.
   - **Settings…** (⌘,).
+- **Menu bar icon:** a padlock with a microphone. It sits in a red box while recording and a green box, with three dots, while transcribing. It fades when dictation is off.
 - **Overlay:** a small pill at the bottom of the screen shows a red dot and a live level meter while recording, then "Transcribing…".
 
 ## Text clean-up
