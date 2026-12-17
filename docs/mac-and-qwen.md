@@ -185,10 +185,11 @@ Relaunch the app after granting Accessibility.
   - Status line.
   - **Recent:** the last 10 dictations; click one to copy it. These are kept in memory only.
   - **Microphone:** pick an input, or Automatic: the system default, except that a Bluetooth speaker or headset is skipped in favor of the built-in microphone.
+  - **Icon:** Mic Lock or Padlock.
   - **Enabled**.
   - **Start at Login**.
   - **Settings…** (⌘,).
-- **Menu bar icon:** a padlock with a microphone. It sits in a red box while recording and a green box, with three dots, while transcribing. It fades when dictation is off.
+- **Menu bar icon:** one of two sets, picked under **Icon** in the menu. **Mic Lock** (the default, also the app icon) is a padlock whose shackle is the microphone. **Padlock** is a padlock with a microphone in its body, and shows three dots while transcribing. Both sit in a red box while recording and a green box while transcribing, and fade when dictation is off.
 - **Overlay:** a small pill at the bottom of the screen shows a red dot and a live level meter while recording, then "Transcribing…".
 
 ## Text clean-up

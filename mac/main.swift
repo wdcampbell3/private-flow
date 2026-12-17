@@ -34,41 +34,124 @@ func writePrivateJSON(_ object: Any, to url: URL) throws {
 
 enum IconState { case idle, recording, transcribing, disabled }
 
+// Two icon sets, picked under Icon in the menu. Each glyph is drawn black, so it can be
+// used as a template image that follows the menu bar's colours.
+enum IconStyle: String, CaseIterable {
+    case micLock, padlock
+    var title: String { self == .micLock ? "Mic Lock" : "Padlock" }
+    static var current: IconStyle { IconStyle(rawValue: defaults.string(forKey: "iconStyle") ?? "") ?? .micLock }
+}
+
 // A padlock with a microphone (or, while transcribing, three dots) cut out of its body.
-// Drawn by hand for a short shackle and a tall body. Every state uses the same canvas,
-// so the menu bar doesn't shift when the box appears.
-func menuBarIcon(_ state: IconState) -> NSImage {
+// Drawn by hand for a short shackle and a tall body.
+func padlockGlyph(_ s: CGFloat, dots: Bool) -> NSImage {
+    NSImage(size: NSSize(width: s, height: s), flipped: false) { _ in
+        NSColor.black.set()
+        NSBezierPath(roundedRect: NSRect(x: s * 0.14, y: s * 0.05, width: s * 0.72, height: s * 0.58), xRadius: s * 0.13, yRadius: s * 0.13).fill()
+        let shackle = NSBezierPath()
+        shackle.lineWidth = s * 0.095
+        shackle.move(to: NSPoint(x: s * 0.31, y: s * 0.60))
+        shackle.line(to: NSPoint(x: s * 0.31, y: s * 0.72))
+        shackle.appendArc(withCenter: NSPoint(x: s * 0.5, y: s * 0.72), radius: s * 0.19, startAngle: 180, endAngle: 0, clockwise: true)
+        shackle.line(to: NSPoint(x: s * 0.69, y: s * 0.60))
+        shackle.stroke()
+        let inner = NSImage(systemSymbolName: dots ? "ellipsis" : "mic.fill", accessibilityDescription: nil)!
+            .withSymbolConfiguration(.init(pointSize: s * 0.36, weight: .bold))!
+        inner.draw(in: NSRect(x: (s - inner.size.width) / 2, y: s * 0.34 - inner.size.height / 2, width: inner.size.width, height: inner.size.height),
+                   from: .zero, operation: .destinationOut, fraction: 1)
+        return true
+    }
+}
+
+// A padlock silhouette whose shackle is the microphone's head, with the microphone
+// drawn as lines cut out of it. Coordinates are from the original 1080-point SVG.
+func micLockGlyph(_ s: CGFloat) -> NSImage {
+    NSImage(size: NSSize(width: s, height: s), flipped: true) { _ in
+        let minX: CGFloat = 247.777, minY: CGFloat = 261.959, w: CGFloat = 508.234, h: CGFloat = 625.027
+        let k = s * 0.94 / h, ox = (s - w * k) / 2, oy = (s - h * k) / 2
+        func p(_ x: CGFloat, _ y: CGFloat) -> NSPoint { NSPoint(x: ox + (x - minX) * k, y: oy + (y - minY) * k) }
+        let body = NSBezierPath()
+        body.move(to: p(344.195, 419.657))
+        body.curve(to: p(501.894, 261.959), controlPoint1: p(344.195, 332.563), controlPoint2: p(414.799, 261.959))
+        body.curve(to: p(659.592, 419.657), controlPoint1: p(588.988, 261.959), controlPoint2: p(659.592, 332.563))
+        body.line(to: p(659.592, 480.809))
+        body.curve(to: p(756.011, 584.953), controlPoint1: p(713.525, 484.909), controlPoint2: p(756.011, 529.97))
+        body.line(to: p(756.011, 782.539))
+        body.curve(to: p(651.563, 886.986), controlPoint1: p(756.011, 840.223), controlPoint2: p(709.248, 886.986))
+        body.line(to: p(352.224, 886.986))
+        body.curve(to: p(247.777, 782.539), controlPoint1: p(294.54, 886.986), controlPoint2: p(247.777, 840.223))
+        body.line(to: p(247.777, 584.953))
+        body.curve(to: p(344.195, 480.809), controlPoint1: p(247.777, 529.97), controlPoint2: p(290.262, 484.909))
+        body.close()
+        NSColor.black.set()
+        body.fill()
+        let mic = NSBezierPath()
+        mic.lineWidth = 34 * k
+        mic.lineCapStyle = .round
+        mic.move(to: p(422.039, 419.433))
+        mic.curve(to: p(501.894, 335.598), controlPoint1: p(422.039, 373.132), controlPoint2: p(457.791, 335.598))
+        mic.curve(to: p(581.749, 419.433), controlPoint1: p(545.997, 335.598), controlPoint2: p(581.749, 373.132))
+        mic.line(to: p(581.749, 554.135))
+        mic.curve(to: p(501.894, 637.971), controlPoint1: p(581.749, 600.436), controlPoint2: p(545.997, 637.971))
+        mic.curve(to: p(422.039, 554.135), controlPoint1: p(457.791, 637.971), controlPoint2: p(422.039, 600.436))
+        mic.close()
+        mic.move(to: p(501.892, 719.259)); mic.line(to: p(501.892, 809.063))
+        mic.move(to: p(401.641, 809.063)); mic.line(to: p(602.143, 809.063))
+        mic.move(to: p(662.981, 546.56))
+        mic.curve(to: p(655.139, 622.071), controlPoint1: p(662.981, 573.283), controlPoint2: p(664.733, 596.267))
+        mic.curve(to: p(349.585, 624.526), controlPoint1: p(607.526, 750.128), controlPoint2: p(399.699, 751.257))
+        mic.curve(to: p(340.802, 546.56), controlPoint1: p(338.972, 597.686), controlPoint2: p(340.802, 574.441))
+        NSGraphicsContext.current!.compositingOperation = .destinationOut
+        mic.stroke()
+        return true
+    }
+}
+
+// Every state uses the same canvas, so the menu bar doesn't shift when the box appears.
+// Recording and transcribing draw a red or green box into the image, because the menu
+// bar ignores tint colours; the glyph is then white.
+func menuBarIcon(_ state: IconState, style: IconStyle = .current) -> NSImage {
     let canvas = NSSize(width: 26, height: 20), s: CGFloat = 17
     let box: NSColor? = state == .recording ? .systemRed : state == .transcribing ? .systemGreen : nil
+    let glyph = style == .micLock ? micLockGlyph(s) : padlockGlyph(s, dots: state == .transcribing)
     let image = NSImage(size: canvas, flipped: false) { rect in
-        let lock = NSImage(size: NSSize(width: s, height: s), flipped: false) { square in
-            NSColor.black.set()
-            NSBezierPath(roundedRect: NSRect(x: s * 0.14, y: s * 0.05, width: s * 0.72, height: s * 0.58), xRadius: s * 0.13, yRadius: s * 0.13).fill()
-            let shackle = NSBezierPath()
-            shackle.lineWidth = s * 0.095
-            shackle.move(to: NSPoint(x: s * 0.31, y: s * 0.60))
-            shackle.line(to: NSPoint(x: s * 0.31, y: s * 0.72))
-            shackle.appendArc(withCenter: NSPoint(x: s * 0.5, y: s * 0.72), radius: s * 0.19, startAngle: 180, endAngle: 0, clockwise: true)
-            shackle.line(to: NSPoint(x: s * 0.69, y: s * 0.60))
-            shackle.stroke()
-            let inner = NSImage(systemSymbolName: state == .transcribing ? "ellipsis" : "mic.fill", accessibilityDescription: nil)!
-                .withSymbolConfiguration(.init(pointSize: s * 0.36, weight: .bold))!
-            inner.draw(in: NSRect(x: (s - inner.size.width) / 2, y: s * 0.34 - inner.size.height / 2, width: inner.size.width, height: inner.size.height),
-                       from: .zero, operation: .destinationOut, fraction: 1)
-            if box != nil { NSColor.white.set(); square.fill(using: .sourceAtop) }
-            return true
-        }
         if let box {
             box.set()
             NSBezierPath(roundedRect: rect, xRadius: 5, yRadius: 5).fill()
         }
-        lock.draw(in: NSRect(x: (canvas.width - s) / 2, y: (canvas.height - s) / 2, width: s, height: s),
-                  from: .zero, operation: .sourceOver, fraction: state == .disabled ? 0.35 : 1)
+        let place = NSRect(x: (canvas.width - s) / 2, y: (canvas.height - s) / 2, width: s, height: s)
+        let colored = box == nil ? glyph : NSImage(size: glyph.size, flipped: false) { square in
+            glyph.draw(in: square)
+            NSColor.white.set()
+            square.fill(using: .sourceAtop)
+            return true
+        }
+        colored.draw(in: place, from: .zero, operation: .sourceOver, fraction: state == .disabled ? 0.35 : 1)
         return true
     }
     image.isTemplate = box == nil
     image.accessibilityDescription = "Private Flow"
     return image
+}
+
+// The app's Finder icon: the mic lock in white on a purple rounded square. build.sh
+// runs the app with --write-icon to make the .icns from this.
+func appIcon(_ size: CGFloat) -> NSImage {
+    NSImage(size: NSSize(width: size, height: size), flipped: false) { _ in
+        let tile = NSRect(x: size * 0.1, y: size * 0.1, width: size * 0.8, height: size * 0.8)
+        NSGradient(starting: NSColor(srgbRed: 0.52, green: 0.40, blue: 0.96, alpha: 1),
+                   ending: NSColor(srgbRed: 0.33, green: 0.20, blue: 0.80, alpha: 1))!
+            .draw(in: NSBezierPath(roundedRect: tile, xRadius: size * 0.18, yRadius: size * 0.18), angle: -90)
+        let glyph = micLockGlyph(size * 0.56)
+        let white = NSImage(size: glyph.size, flipped: false) { square in
+            glyph.draw(in: square)
+            NSColor.white.set()
+            square.fill(using: .sourceAtop)
+            return true
+        }
+        white.draw(in: NSRect(x: size * 0.22, y: size * 0.22, width: size * 0.56, height: size * 0.56))
+        return true
+    }
 }
 
 func microphones() -> [AVCaptureDevice] {
@@ -366,6 +449,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
     let statusLine = NSMenuItem(title: "", action: nil, keyEquivalent: "")
     let recentItem = NSMenuItem(title: "Recent", action: nil, keyEquivalent: "")
     let microphoneItem = NSMenuItem(title: "Microphone", action: nil, keyEquivalent: "")
+    let iconItem = NSMenuItem(title: "Icon", action: nil, keyEquivalent: "")
     let enabledItem = NSMenuItem(title: "Enabled", action: #selector(toggleEnabled), keyEquivalent: "")
     let loginItem = NSMenuItem(title: "Start at Login", action: #selector(toggleLogin), keyEquivalent: "")
     let recorder = Recorder()
@@ -385,9 +469,17 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
         statusLine.isEnabled = false
         recentItem.submenu = NSMenu()
         microphoneItem.submenu = NSMenu()
+        iconItem.submenu = NSMenu()
+        for style in IconStyle.allCases {
+            let item = NSMenuItem(title: style.title, action: #selector(chooseIcon(_:)), keyEquivalent: "")
+            item.representedObject = style.rawValue
+            item.image = menuBarIcon(.idle, style: style)
+            item.target = self
+            iconItem.submenu!.addItem(item)
+        }
         let settingsItem = NSMenuItem(title: "Settings…", action: #selector(showSettings), keyEquivalent: ",")
         for item in [enabledItem, loginItem, settingsItem] { item.target = self }
-        for item in [statusLine, .separator(), recentItem, microphoneItem, .separator(),
+        for item in [statusLine, .separator(), recentItem, microphoneItem, iconItem, .separator(),
                      enabledItem, loginItem, settingsItem, .separator()] { menu.addItem(item) }
         menu.addItem(NSMenuItem(title: "Quit Private Flow", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
         status.menu = menu
@@ -422,6 +514,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     func menuNeedsUpdate(_ menu: NSMenu) {
         guard menu === status.menu else { return }
+        for item in iconItem.submenu!.items { item.state = item.representedObject as? String == IconStyle.current.rawValue ? .on : .off }
         let recent = recentItem.submenu!
         recent.removeAllItems()
         if history.isEmpty { recent.addItem(withTitle: "Nothing yet", action: nil, keyEquivalent: "").isEnabled = false }
@@ -457,6 +550,11 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc func copyTranscript(_ sender: NSMenuItem) {
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(sender.representedObject as? String ?? "", forType: .string)
+    }
+
+    @objc func chooseIcon(_ sender: NSMenuItem) {
+        defaults.set(sender.representedObject as? String, forKey: "iconStyle")
+        refresh(statusLine.title)
     }
 
     @objc func chooseMicrophone(_ sender: NSMenuItem) {
@@ -607,6 +705,26 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
             refresh("Couldn't change Start at Login: \(error.localizedDescription)")
         }
     }
+}
+
+// `PrivateFlow --write-icon <folder.iconset>` writes the app icon's PNGs for iconutil.
+if CommandLine.arguments.count == 3, CommandLine.arguments[1] == "--write-icon" {
+    let folder = URL(fileURLWithPath: CommandLine.arguments[2])
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    for points in [16, 32, 128, 256, 512] {
+        for scale in [1, 2] {
+            let pixels = points * scale
+            let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: pixels, pixelsHigh: pixels, bitsPerSample: 8, samplesPerPixel: 4,
+                                       hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
+            NSGraphicsContext.saveGraphicsState()
+            NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
+            appIcon(CGFloat(pixels)).draw(in: NSRect(x: 0, y: 0, width: pixels, height: pixels))
+            NSGraphicsContext.restoreGraphicsState()
+            let name = "icon_\(points)x\(points)\(scale == 2 ? "@2x" : "").png"
+            try rep.representation(using: .png, properties: [:])!.write(to: folder.appendingPathComponent(name))
+        }
+    }
+    exit(0)
 }
 
 let app = NSApplication.shared

@@ -10,6 +10,9 @@ rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS"
 cp Info.plist "$APP/Contents/"
 swiftc -O -swift-version 5 main.swift -o "$APP/Contents/MacOS/PrivateFlow"
+mkdir -p "$APP/Contents/Resources" build/AppIcon.iconset
+"$APP/Contents/MacOS/PrivateFlow" --write-icon build/AppIcon.iconset
+iconutil -c icns build/AppIcon.iconset -o "$APP/Contents/Resources/AppIcon.icns"
 IDENTITY="${SIGN_IDENTITY:-Private Flow Local}"
 codesign --force --sign "$IDENTITY" "$APP" 2>/dev/null || {
   echo "Signing identity \"$IDENTITY\" not usable; signing ad hoc"
