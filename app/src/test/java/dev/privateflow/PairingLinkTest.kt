@@ -7,10 +7,10 @@ import org.junit.Test
 class PairingLinkTest {
     @Test fun parsesBridgeLink() {
         // Exactly what bridge/server.py pairing_link() emits.
-        val link = PairingLink.parse("privateflow://pair?url=http%3A%2F%2F100.97.25.15%3A8767&code=ab12cd34")
-        assertEquals("http://100.97.25.15:8767", link.endpoint)
+        val link = PairingLink.parse("privateflow://pair?url=http%3A%2F%2F100.64.1.2%3A8767&code=ab12cd34")
+        assertEquals("http://100.64.1.2:8767", link.endpoint)
         assertEquals("ab12cd34", link.code)
-        assertEquals("100.97.25.15:8767", link.host)
+        assertEquals("100.64.1.2:8767", link.host)
     }
     @Test fun toleratesWhitespaceCaseAndTrailingSlash() {
         val link = PairingLink.parse("  PrivateFlow://PAIR?code=AB12CD34&url=http://127.0.0.1:8768/ \n")
