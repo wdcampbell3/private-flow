@@ -8,7 +8,7 @@ Private dictation for your **Mac and your Android phone**, transcribed on your o
 </p>
 <p align="center"><em>Left: the Mac app's menu and Settings window. Right: dictating on the phone.</em></p>
 
-- **On the Mac:** hold **Fn**, talk and let go. The text appears at your cursor, in any app.
+- **On the Mac:** hold **Fn**, or any key or key combination you choose, talk and let go. The text appears at your cursor, in any app.
 - **On the phone:** tap the floating bubble beside any text field, in any app, and keep your own keyboard.
 - **One private transcriber for both.** Your Mac turns speech into text with Qwen3-ASR, a fast, accurate speech model that runs on Apple Silicon. The phone reaches your Mac over [Tailscale](https://tailscale.com), a private network between your own devices.
 - **Text that needs no fixing:** names and jargon spelled your way, filler words removed, spoken punctuation and emoji, your own shortcuts. On the Mac, text dropped mid-sentence fits in, without a stray capital or period.
@@ -30,7 +30,7 @@ You need an **Apple Silicon Mac** (M1 or later) on macOS 14 or later. The Androi
    It downloads the speech model (about 2.3 GB), keeps the transcriber running in the background, and installs and pairs the **Private Flow** Mac app. At the end it shows a QR code: scan it with the phone app. It needs Python 3.11 or later (`brew install python`) and the Xcode Command Line Tools (`xcode-select --install`), and tells you if either is missing.
 4. **Finish on the Mac:**
    - In **System Settings → Privacy & Security**, allow Private Flow under **Microphone** and **Accessibility**, then reopen it.
-   - In **System Settings → Keyboard**, set **Press 🌐 key to** to **Do Nothing**.
+   - To dictate with Fn (the default), set **Press 🌐 key to** to **Do Nothing** in **System Settings → Keyboard**. Or pick another key in the app's **Settings**.
 5. **Finish on the phone:** follow the app's setup screens. In Android settings, set Tailscale to **Always-on VPN** and its battery use to **Unrestricted**, so it doesn't switch off overnight.
 
 **Update** later with `git pull && ./mac/install.sh`. **Pair another phone** with `~/.local/share/private-flow/qwen-venv/bin/python bridge/server.py pair`.
@@ -39,7 +39,7 @@ No Apple Silicon Mac? The transcriber also runs with Whisper on Linux, an Intel 
 
 ## Using it
 
-- **Mac:** hold **Fn** wherever you can type. The menu bar icon turns red while you talk and green while it transcribes. Its menu has your recent dictations, the microphone, the icon style and **Settings**.
+- **Mac:** hold **Fn** wherever you can type. To use another key, such as Right Option, or a combination like Control + Option, open **Settings → Dictation key → Change…** and press it. The menu bar icon turns red while you talk and green while it transcribes. Its menu has your recent dictations, the microphone, the icon style and **Settings**.
 - **Phone:** tap the bubble beside a text field, talk, then tap ✓. Or hold the bubble while you talk and let go.
 - **Settings** (on the Mac) apply to both devices:
   - **Custom words:** names and jargon to spell your way, such as `NorthStar` or `n8n`. They also help the model hear them.

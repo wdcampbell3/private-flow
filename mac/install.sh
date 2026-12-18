@@ -112,7 +112,7 @@ $(printf '\033[1m')Done.$(printf '\033[0m') Two things left on the Mac:
   1. Allow Private Flow under System Settings > Privacy & Security, for Microphone and
      Accessibility, then quit and reopen it from the menu bar.
   2. In System Settings > Keyboard, set "Press 🌐 key to" to "Do Nothing".
-Then hold Fn, talk and let go.
+Then hold Fn, talk and let go. To use another key, open Settings in the app's menu.
 
 To pair another phone later:
   $VENV/bin/python $REPO/bridge/server.py pair

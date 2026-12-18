@@ -2,7 +2,7 @@
 
 This fork builds on [David Guttman's Private Flow](https://github.com/davidguttman/private-flow), an Android dictation app, and makes the Mac the center. It adds:
 
-- the **Mac menu bar app**: hold Fn, talk and let go, and the text is pasted where your cursor is;
+- the **Mac menu bar app**: hold Fn (or a key you choose), talk and let go, and the text is pasted where your cursor is;
 - a **Qwen3-ASR engine** for the bridge, running on Apple Silicon through MLX;
 - **text clean-up** in the bridge, shared by the phone and the Mac: custom words, filler removal, spoken punctuation and emoji, replacements, and fitting text to the cursor;
 - a **one-command installer** for the Mac.
@@ -15,7 +15,7 @@ The Android app and the bridge's pairing and security model are David's, unchang
 | --- | --- | --- | --- |
 | **Android app** (the "phone app") | Android phone | Floating bubble beside text fields. Records, sends audio to the bridge, inserts the text. | `app/` |
 | **Bridge** | Your computer (Mac, Linux or a VPS) | Receives audio over Tailscale, transcribes it locally and cleans up the text. Every client talks to it. | `bridge/` |
-| **Mac app** | macOS 14+ | Menu bar icon. Hold Fn to dictate into any Mac app. Also edits the bridge's settings. | `mac/` |
+| **Mac app** | macOS 14+ | Menu bar icon. Hold Fn, or a key you choose, to dictate into any Mac app. Also edits the bridge's settings. | `mac/` |
 | **iPhone app** | — | Doesn't exist. See [An iPhone app would be separate](#an-iphone-app-would-be-separate). | — |
 
 The phone and Mac apps are both clients of the same bridge. Each one pairs separately and gets its own token.
@@ -80,11 +80,13 @@ To build the app from source instead, see [Build](android-and-bridge.md#build).
 **Permissions.** On first launch, allow:
 
 - **Microphone**.
-- **Accessibility** (System Settings → Privacy & Security → Accessibility). The app needs it to notice the Fn key, read the text around the cursor and paste.
+- **Accessibility** (System Settings → Privacy & Security → Accessibility). The app needs it to notice the dictation key, read the text around the cursor and paste.
 
 Reopen the app after granting Accessibility.
 
-**Free up the Fn key:**
+**Pick the dictation key.** It's Fn unless you change it in **Settings → Dictation key → Change…**: press the key, or several keys together, and let go, then **Save**. Fn, Control, Option, Command and Shift work, alone or together, and left and right count separately, so Right Option leaves Left Option free for typing. Other keys can't be used, because they would also type. Keys you seldom use in shortcuts work best.
+
+If you keep Fn:
 
 - In **System Settings → Keyboard**, set **Press 🌐 key to** to **Do Nothing**.
 - Quit any other dictation app that also uses Fn.
@@ -97,11 +99,11 @@ Reopen the app after granting Accessibility.
 
 ## Using the Mac app
 
-- Hold **Fn**, speak, let go. The text is pasted at the cursor and fitted to the text around it (see [Text clean-up](#text-clean-up), step 6):
+- Hold the dictation key (**Fn** by default), speak, let go. The text is pasted at the cursor and fitted to the text around it (see [Text clean-up](#text-clean-up), step 6):
   - A space is added before it when it would run into a word, and after it unless a space or punctuation already follows.
   - Inside a sentence, it starts lowercase and loses the model's final period.
   - Where the field can't be read (Terminal, some Electron apps), it's pasted as-is with a trailing space.
-- Presses shorter than 0.3 s, or Fn held together with another key, are ignored.
+- Presses shorter than 0.3 s are ignored, and so is the dictation key held with any other key, since that's a shortcut such as Fn+Delete.
 - **Menu:**
   - Status line.
   - **Recent:** the last 10 dictations; click one to copy it. These are kept in memory only.

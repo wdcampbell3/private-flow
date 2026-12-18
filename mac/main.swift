@@ -1,4 +1,4 @@
-// Private Flow for Mac: hold Fn to dictate into any app.
+// Private Flow for Mac: hold a key (Fn by default) to dictate into any app.
 // Audio goes to the same Private Flow bridge the phone uses, so it gets the
 // same model and text rules, and the text is pasted into the focused app.
 import AppKit
@@ -16,7 +16,28 @@ let bridgeFolder = ProcessInfo.processInfo.environment["XDG_DATA_HOME"].map { UR
     .map { $0.appendingPathComponent("private-flow") } ?? home.appendingPathComponent(".local/share/private-flow")
 let settingsURL = bridgeFolder.appendingPathComponent("settings.json")
 let replacementsURL = bridgeFolder.appendingPathComponent("replacements.json")
-let fnKeyCode: UInt16 = 63
+// The dictation key: one modifier key, or several held together, chosen in Settings.
+// Left and right keys count separately. The masks are the device-dependent bits
+// of the modifier flags (IOLLEvent.h); Fn has none and uses .function.
+let modifierKeys: [(code: UInt16, name: String, mask: UInt)] = [
+    (63, "Fn", 0), (59, "Left Control", 0x01), (62, "Right Control", 0x2000),
+    (58, "Left Option", 0x20), (61, "Right Option", 0x40), (55, "Left Command", 0x08),
+    (54, "Right Command", 0x10), (56, "Left Shift", 0x02), (60, "Right Shift", 0x04)]
+
+func heldKeys(_ flags: NSEvent.ModifierFlags) -> Set<UInt16> {
+    Set(modifierKeys.filter { $0.mask == 0 ? flags.contains(.function) : flags.rawValue & $0.mask != 0 }.map(\.code))
+}
+
+func dictationKeys() -> Set<UInt16> {
+    let saved = (defaults.array(forKey: "dictationKeys") as? [Int] ?? []).map { UInt16($0) }
+    return saved.isEmpty ? [63] : Set(saved)
+}
+
+func keyName(_ keys: Set<UInt16>) -> String {
+    modifierKeys.filter { keys.contains($0.code) }.map(\.name).joined(separator: " + ")
+}
+
+func holdMessage() -> String { "Hold \(keyName(dictationKeys())) to dictate" }
 let silenceLevel: Float = -48  // dBFS; a recording never louder than this has no speech in it
 let defaults = UserDefaults.standard
 
@@ -368,7 +389,7 @@ final class Overlay {
 
 // Text settings shared with the bridge, plus this Mac's own recording options.
 final class SettingsWindow: NSObject, NSWindowDelegate {
-    let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 520, height: 640),
+    let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 520, height: 700),
                           styleMask: [.titled, .closable], backing: .buffered, defer: true)
     let words = NSTextView.scrollableTextView()
     let replacements = NSTextView.scrollableTextView()
@@ -379,6 +400,12 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
     let overlay = NSButton(checkboxWithTitle: "Show recording overlay", target: nil, action: nil)
     let sounds = NSButton(checkboxWithTitle: "Play a sound when recording starts and stops", target: nil, action: nil)
     let message = NSTextField(labelWithString: "")
+    let keyField = NSTextField(labelWithString: "")
+    let changeKeyButton = NSButton(title: "Change…", target: nil, action: nil)
+    var chosenKeys: Set<UInt16> = []
+    var recordedKeys: Set<UInt16> = []
+    var keyMonitor: Any?
+    var onSave: () -> Void = {}
 
     override init() {
         super.init()
@@ -399,6 +426,10 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
         save.keyEquivalent = "\r"
         let cancel = NSButton(title: "Close", target: self, action: #selector(closeWindow))
         message.textColor = .secondaryLabelColor
+        keyField.font = .boldSystemFont(ofSize: 13)
+        changeKeyButton.target = self
+        changeKeyButton.action = #selector(changeKey)
+        let keyRow = NSStackView(views: [NSTextField(labelWithString: "Dictation key:"), keyField, changeKeyButton])
         let buttons = NSStackView(views: [message, NSView(), cancel, save])
         let stack = NSStackView(views: [
             heading("Custom words"),
@@ -408,7 +439,9 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
             note("One per line: spoken phrase = text, e.g. smiley face = 🙂"),
             replacements,
             heading("Text (phone and Mac)"), fillers, punctuation, emoji,
-            heading("This Mac"), skipSilence, overlay, sounds,
+            heading("This Mac"), keyRow,
+            note("Hold it to dictate. One key, or several together, such as Right Option or Control + Option.\nKeys you seldom use in shortcuts work best."),
+            skipSilence, overlay, sounds,
             buttons,
         ])
         stack.orientation = .vertical
@@ -453,6 +486,9 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
         skipSilence.state = preference("skipSilence", true) ? .on : .off
         overlay.state = preference("overlay", true) ? .on : .off
         sounds.state = preference("sounds", false) ? .on : .off
+        stopRecordingKey()
+        chosenKeys = dictationKeys()
+        keyField.stringValue = keyName(chosenKeys)
         message.stringValue = ""
         if !window.isVisible { window.center() }
         NSApp.activate(ignoringOtherApps: true)
@@ -491,10 +527,49 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
         defaults.set(skipSilence.state == .on, forKey: "skipSilence")
         defaults.set(overlay.state == .on, forKey: "overlay")
         defaults.set(sounds.state == .on, forKey: "sounds")
+        defaults.set(chosenKeys.map { Int($0) }.sorted(), forKey: "dictationKeys")
+        onSave()
         window.close()  // on a problem it returned above, leaving the window open with the message
     }
 
     @objc func closeWindow() { window.close() }
+
+    func windowWillClose(_ notification: Notification) { stopRecordingKey() }
+
+    // Records the dictation key: everything held down until all of it is let go.
+    // Only modifier keys count, since any other key would also type.
+    @objc func changeKey() {
+        if keyMonitor != nil {
+            stopRecordingKey()
+            return
+        }
+        recordedKeys = []
+        keyField.stringValue = "Press the key or keys, then let go…"
+        changeKeyButton.title = "Cancel"
+        message.stringValue = ""
+        keyMonitor = NSEvent.addLocalMonitorForEvents(matching: [.flagsChanged, .keyDown]) { [weak self] event in
+            guard let self else { return event }
+            if event.type == .keyDown {
+                if event.keyCode == 53 { self.stopRecordingKey() }  // Esc
+                else { self.message.stringValue = "Use Fn, Control, Option, Command or Shift, alone or together." }
+                return nil
+            }
+            let held = heldKeys(event.modifierFlags)
+            self.recordedKeys.formUnion(held)
+            if held.isEmpty && !self.recordedKeys.isEmpty {
+                self.chosenKeys = self.recordedKeys
+                self.stopRecordingKey()
+            }
+            return nil
+        }
+    }
+
+    func stopRecordingKey() {
+        if let keyMonitor { NSEvent.removeMonitor(keyMonitor) }
+        keyMonitor = nil
+        keyField.stringValue = keyName(chosenKeys)
+        changeKeyButton.title = "Change…"
+    }
 }
 
 final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
@@ -537,14 +612,15 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menu.addItem(NSMenuItem(title: "Quit Private Flow", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
         status.menu = menu
         NSApp.mainMenu = editMenu()
-        refresh("Hold Fn to dictate")
+        refresh(holdMessage())
+        settings.onSave = { [weak self] in self?.refresh(self?.enabled == true ? holdMessage() : "Off") }
 
         recorder.onLevel = { [weak self] level in DispatchQueue.main.async { self?.overlay.meter.push(level) } }
         AVCaptureDevice.requestAccess(for: .audio) { granted in if granted { self.prepareMicrophone() } }
         let prompt = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary
         if !AXIsProcessTrustedWithOptions(prompt) { refresh("Allow Accessibility, then relaunch") }
         NSEvent.addGlobalMonitorForEvents(matching: .flagsChanged) { [weak self] in self?.flagsChanged($0) }
-        // Fn held with another key (Fn+arrow, Fn+Delete) is a shortcut, not dictation.
+        // The dictation key held with another key (Fn+arrow, Fn+Delete) is a shortcut, not dictation.
         NSEvent.addGlobalMonitorForEvents(matching: .keyDown) { [weak self] _ in self?.otherKeyPressed = true }
     }
 
@@ -622,9 +698,17 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     @objc func showSettings() { settings.show() }
 
+    // Starts when exactly the dictation keys are held and stops when one is let go.
+    // Another modifier joining in makes it a shortcut, which is thrown away.
     func flagsChanged(_ event: NSEvent) {
-        guard event.keyCode == fnKeyCode else { return }
-        if event.modifierFlags.contains(.function) { startRecording() } else { stopRecording() }
+        let held = heldKeys(event.modifierFlags), keys = dictationKeys()
+        if !recording {
+            if held == keys { startRecording() }
+        } else if !keys.isSubset(of: held) {
+            stopRecording()
+        } else if held != keys {
+            otherKeyPressed = true
+        }
     }
 
     func startRecording() {
@@ -695,7 +779,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
                         self.history.insert(text, at: 0)
                         self.history = Array(self.history.prefix(10))
                     }
-                    self.finish("Hold Fn to dictate", failed: false)
+                    self.finish(holdMessage(), failed: false)
                 } else {
                     self.finish((reply?["error"] as? String) ?? error?.localizedDescription ?? "The bridge didn't answer", failed: true)
                 }
@@ -747,7 +831,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc func toggleEnabled() {
         enabled.toggle()
         defaults.set(enabled, forKey: "enabled")
-        refresh(enabled ? "Hold Fn to dictate" : "Off")
+        refresh(enabled ? holdMessage() : "Off")
     }
 
     @objc func toggleLogin() {
