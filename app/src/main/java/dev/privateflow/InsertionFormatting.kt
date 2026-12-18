@@ -10,7 +10,12 @@ internal object InsertionFormatting {
         return before
     }
 
-    fun format(transcript:String, before:String?):String {
+    fun afterSelection(text:String, selectionStart:Int, selectionEnd:Int):String? {
+        if(selectionStart !in 0..text.length || selectionEnd !in 0..text.length)return null
+        return text.substring(maxOf(selectionStart,selectionEnd))
+    }
+
+    fun format(transcript:String, before:String?, after:String?=null):String {
         if(transcript.isBlank())return ""
         // Normalize only literal trailing spaces, retaining punctuation/newlines.
         var result=transcript.trimEnd(' ')
@@ -26,7 +31,30 @@ internal object InsertionFormatting {
                 index+=count
             }
         }
+        // The model ends every recording with a period. When the sentence carries on
+        // after the cursor it doesn't belong; abbreviations like "U.S." keep theirs.
+        if(after!=null && continuesSentence(after) && finalPeriod.containsMatchIn(result))result=result.dropLast(1)
+        // A space before the text when it would run into a word.
+        val last=before?.lastOrNull()
+        if(last!=null && !last.isWhitespace() && last !in OPENERS && result.first() !in CLOSERS)result=" "+result
+        // A space after it, unless a space or punctuation already follows.
+        val next=after?.firstOrNull()
+        if(next!=null && (next.isWhitespace() || next in CLOSERS))return result
         return result+" "
+    }
+
+    private const val OPENERS="([{\"'“‘«‹/"
+    private const val CLOSERS=",.;:!?)]}”’»›"
+    private val finalPeriod=Regex("(?:^|\\s)[^\\s.]+\\.$")
+
+    /** Whether the text after the cursor goes on with the same sentence: something on the
+     *  same line that doesn't start with a capitalised word ("I" aside). */
+    private fun continuesSentence(after:String):Boolean {
+        val rest=after.trimStart(' ','\t')
+        if(rest.isEmpty() || paragraphBreak(rest[0]))return false
+        val word=Regex("^[\\p{L}'’]+").find(rest)?.value ?: return true
+        val capitalised=word[0].isUpperCase() && word.drop(1).none { it.isUpperCase() }
+        return !capitalised || word=="I" || word.startsWith("I'") || word.startsWith("I’")
     }
 
     private fun midSentence(before:String):Boolean {

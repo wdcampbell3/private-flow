@@ -171,10 +171,11 @@ class FlowAccessibilityService : AccessibilityService() {
             // One bounded query, only at insertion time. Never use accessibility
             // node text for case: even an unmarked hint can masquerade as content.
             // A null/short/invalid result preserves case, but not the trailing space.
-            val surrounding=runCatching { connection.getSurroundingText(256,0,0) }.getOrNull()
+            val surrounding=runCatching { connection.getSurroundingText(256,256,0) }.getOrNull()
             val before=surrounding?.let {
                 InsertionFormatting.beforeSelection(it.text.toString(),it.selectionStart,it.selectionEnd,it.offset)
             }
+            val after=surrounding?.let { InsertionFormatting.afterSelection(it.text.toString(),it.selectionStart,it.selectionEnd) }
             // The synchronous editor query can take time. Recheck the original
             // target after it returns, rather than committing to a moved selection.
             if(!targetIsStable(n)) {
@@ -182,7 +183,7 @@ class FlowAccessibilityService : AccessibilityService() {
                 finishInsertion()
                 return@post
             }
-            val insertion=InsertionFormatting.format(text,before)
+            val insertion=InsertionFormatting.format(text,before,after)
             connection.commitText(insertion,1,null) // 1 = immediately after the entire inserted string
             android.util.Log.d("PrivateFlow","Insertion: native accessibility input connection")
             confirmInsertion(n,insertion)

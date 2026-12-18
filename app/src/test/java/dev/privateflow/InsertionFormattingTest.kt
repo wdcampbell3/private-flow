@@ -4,7 +4,36 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class InsertionFormattingTest {
-    private fun format(text:String, before:String?=null)=InsertionFormatting.format(text,before)
+    private fun format(text:String, before:String?=null, after:String?=null)=InsertionFormatting.format(text,before,after)
+
+    @Test fun fitsTextInsertedInsideASentence() {
+        // "I'm feeling really| good right now" + "Happy about being smart and."
+        val before="I'm feeling really"; val after=" good right now"
+        assertEquals(before+" happy about being smart and"+after,
+            before+format("Happy about being smart and.",before,after)+after)
+        assertEquals(" then",format("Then.","first",", later")) // punctuation follows: no space after
+        assertEquals(" really ",format("Really.","so","good")) // a word follows directly: space after
+    }
+
+    @Test fun keepsTheFinalPeriodWhenTheSentenceEndsOrANewOneFollows() {
+        assertEquals("I agree. ",format("I agree.","Hello. ","")) // end of field
+        assertEquals("I agree.",format("I agree.","Hello. ","\nNext line")) // line break follows: no space
+        assertEquals("I agree.",format("I agree.","Hello. "," Look at this.")) // a new sentence follows
+        assertEquals(" said it",format("Said it.","and I"," I think")) // "I" doesn't start a sentence
+        assertEquals(" ran away",format("Ran away.","they"," NASA said")) // acronyms don't either
+    }
+
+    @Test fun keepsAbbreviationsQuestionsAndExclamations() {
+        assertEquals(" in the U.S.",format("In the U.S.","lived"," for years"))
+        assertEquals(" really?",format("Really?","I said"," and left"))
+        assertEquals(" wow!",format("Wow!","and"," then"))
+    }
+
+    @Test fun noSpaceBeforeAfterOpeningQuotesOrBeforePunctuation() {
+        assertEquals("Hello ",format("Hello","(“")) // field start keeps its capital
+        assertEquals(", then ",format(", then","first"))
+        assertEquals("hello ",format("Hello","say /"))
+    }
 
     @Test fun alwaysAppendsLiteralSpaceAndBlankIsNoOp() {
         assertEquals("Hello. ",format("Hello."))
@@ -18,13 +47,14 @@ class InsertionFormattingTest {
             "I'm Ready." to "i'm Ready. ", "“Hello WORLD!”" to "“hello WORLD!” ",
             "123 ABC" to "123 aBC ", "Éclair" to "éclair ", "123!" to "123! ")
             .forEach { (text,expected) -> assertEquals(expected,format(text,"We met ")) }
-        assertEquals("hello ",format("Hello","word")) // no leading boundary spacing
+        assertEquals(" hello ",format("Hello","word")) // a space so it doesn't run into the word
         assertEquals("hello ",format("Hello","word,  "))
     }
 
     @Test fun preservesCaseAtFieldParagraphAndSentenceStarts() {
-        listOf("", " \t", "Done. ", "Done!\t", "Done?", "old\n", "old\n  ", "old\r\n\t", "old\u2029 ")
+        listOf("", " \t", "Done. ", "Done!\t", "old\n", "old\n  ", "old\r\n\t", "old\u2029 ")
             .forEach { before -> assertEquals(before,"Alice NASA. ",format("Alice NASA.",before)) }
+        assertEquals(" Alice NASA. ",format("Alice NASA.","Done?")) // a space so it doesn't touch the "?"
         assertEquals("Alice ",format("Alice",null))
     }
 
