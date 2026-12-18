@@ -28,6 +28,7 @@ These were considered while building the Mac app and the text clean-up. Nothing 
 ## Bridge and hosting
 
 - **Mac-first, VPS fallback.** Use the Mac when it's awake. Otherwise use an always-on Linux VPS running whisper.cpp `small.en`. The simplest version is a second bridge on the VPS, with clients trying the Mac first.
+- **Optional connection without Tailscale.** As of December 18, 2026, David is previewing "Private Flow Direct" on the `pear-pair` branch of [his repo](https://github.com/davidguttman/private-flow/tree/pear-pair). The phone finds the computer through a public peer-to-peer network (HyperDHT) and connects to it directly over an encrypted link, with no Tailscale account or port forwarding. It's a separate preview app, not in his main version or any release, and some mobile networks and firewalls block it, so Tailscale stays as the fallback. This fork still requires Tailscale. Once David's version is released, offering it here as an option would mean reworking the installer (which requires Tailscale) and the Mac app (which reaches the bridge at its Tailscale address), and adding Node 22 to the requirements.
 - **Streaming partial results.** Show words while you're still talking. This needs a streaming-capable model path.
 
 ## Other clients
