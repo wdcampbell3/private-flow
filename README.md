@@ -48,11 +48,9 @@ No Apple Silicon Mac? The transcriber also runs with Whisper on Linux, an Intel 
 - **Say it:** "comma", "period", "question mark", "new line", "new paragraph", "fire emoji" → 🔥.
 
 <p align="center">
-  <img src="docs/images/menu-bar-icons.png" alt="Mic Lock and Padlock menu bar icons in idle, recording, transcribing and off states, and the app icon" width="560">
-  <br>
   <img src="docs/images/icon-menu.png" alt="The Icon submenu in the Mac app's menu, offering Mic Lock and Padlock" width="500">
 </p>
-<p align="center"><em>Two menu bar icon styles, Mic Lock and Padlock: idle, recording (red), transcribing (green) and off, plus the app icon. Pick one under <strong>Icon</strong> in the menu.</em></p>
+<p align="center"><em>Pick a menu bar icon style, Mic Lock or Padlock, under <strong>Icon</strong> in the menu.</em></p>
 
 ## Private by design
 
