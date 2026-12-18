@@ -125,6 +125,22 @@ def spoken_emoji(text):
         return match.group(0)
     return _EMOJI_PHRASE.sub(replacement, text)
 
+# The model ends a sentence before a spoken emoji ("sometime. Smiley face."), which
+# leaves a period in front of it once the phrase becomes the emoji. The emoji ends
+# the sentence instead: "sometime 🙂". A spoken "period" or "full stop" is kept, as
+# are "!" and "?", and abbreviations like "U.S." keep their final dot.
+def emoji_ends_sentence(text):
+    try:
+        import emoji
+    except ImportError:
+        return text
+    for found in reversed(emoji.emoji_list(text)):
+        start = found['match_start']
+        match = re.search(r'(?:^|\s)([^\s.]+)\.[ \t]*$', text[:start])
+        if match and not re.search(r'\b(?:period|full[\s-]+stop)$', text[:match.end(1)], re.IGNORECASE):
+            text = text[:match.end(1)] + ' ' + text[start:]
+    return text
+
 # Spoken punctuation. The model usually writes the mark and then the word
 # ("Great! Exclamation mark."), so the word and the punctuation around it
 # become the one mark. "Period" and "full stop" are also everyday words, so
@@ -391,6 +407,7 @@ class Handler(BaseHTTPRequestHandler):
                 text = apply_replacements(custom_word_spelling(text, settings['words']), self.server.state_dir)
                 if settings['spoken_emoji']:
                     text = spoken_emoji(text)
+                text = emoji_ends_sentence(text)
                 context = cursor_context(self.headers.get('X-Cursor-Context'))
                 if context is not None:
                     text = fit_to_cursor(text, context, settings['words'])

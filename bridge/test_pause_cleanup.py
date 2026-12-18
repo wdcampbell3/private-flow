@@ -9,8 +9,8 @@ import unittest
 from unittest.mock import patch
 import urllib.request
 import wave
-from server import (BridgeServer, apply_replacements, clean_pause_ellipses, custom_word_spelling, echoes_custom_words, load_settings,
-                    remove_fillers, spoken_emoji, spoken_punctuation)
+from server import (BridgeServer, apply_replacements, clean_pause_ellipses, custom_word_spelling, echoes_custom_words, emoji_ends_sentence,
+                    load_settings, remove_fillers, spoken_emoji, spoken_punctuation)
 try:
     import emoji
 except ImportError:
@@ -117,6 +117,20 @@ class SpokenEmojiTests(unittest.TestCase):
 
     def test_unknown_name_is_left_as_spoken(self):
         self.assertEqual(spoken_emoji('A blorptastic emoji.'),'A blorptastic emoji.')
+
+    def test_emoji_replaces_the_models_period(self):
+        self.assertEqual(emoji_ends_sentence('We should hang out sometime. 🙂'), 'We should hang out sometime 🙂')
+        self.assertEqual(emoji_ends_sentence('Thanks for your help. 🎉 See you on Friday.'), 'Thanks for your help 🎉 See you on Friday.')
+        self.assertEqual(emoji_ends_sentence('We finally shipped it. 🎉 🚀'), 'We finally shipped it 🎉 🚀')
+        self.assertEqual(emoji_ends_sentence(spoken_emoji('It went well. Thumbs up emoji.')), 'It went well 👍️')
+
+    def test_other_marks_and_text_are_kept(self):
+        for text in ('Great! 👍', 'Are you free? 🙂', 'Back in the U.S. 🙂', '🙂', 'Let us meet at noon.', 'Wait, 🙂'):
+            self.assertEqual(emoji_ends_sentence(text), text)
+
+    def test_spoken_period_is_kept(self):
+        text = emoji_ends_sentence('We should hang out sometime. Period. 🙂')
+        self.assertEqual(spoken_punctuation(text), 'We should hang out sometime. 🙂')
 
 class PauseCleanupTests(unittest.TestCase):
     def test_synthetic_repeated_pause_groups(self):
