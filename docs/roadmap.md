@@ -7,7 +7,7 @@ These were considered while building the Mac app and the text clean-up. Nothing 
 - **Change the action key.** Fn is hard-coded. Let Settings pick another key, such as Right Option, Right Command, Right Control, or a chord like ⌃⌥Space.
 - **Toggle mode.** Tap once to start and tap again to stop, as an alternative to holding. The phone app already offers both.
 - **Cancel a recording.** Press Esc while holding to throw the recording away. The phone has an X for this.
-- **Pairing screen.** Show the pairing code or QR entry in the app, instead of writing `config.json` by hand.
+- **Pairing screen.** The installer pairs the Mac app with a bridge on the same Mac. A pairing screen would let it pair with a bridge on another machine.
 - **Ranked microphones with automatic fallback.** The phone app keeps a preference list and falls back when a headset disconnects. The Mac app picks one input, or the system default with Bluetooth inputs swapped for the built-in mic.
 - **Context-aware insertion in more apps.** The Mac app fits the text to the cursor wherever the focused field exposes its text through Accessibility. Electron apps such as Slack often don't unless they're asked to turn accessibility on; Terminal never does.
 - **Skip secure fields.** The phone hides its bubble in password, number and phone fields. The Mac app could refuse to paste when a secure text field has focus.
@@ -29,8 +29,7 @@ These were considered while building the Mac app and the text clean-up. Nothing 
 ## Bridge and hosting
 
 - **Mac-first, VPS fallback.** Use the Mac when it's awake. Otherwise use an always-on Linux VPS running whisper.cpp `small.en`. The simplest version is a second bridge on the VPS, with clients trying the Mac first.
-- **Qwen3-ASR in the installer.** Add `./bridge/install.sh --engine qwen3-asr` to create the virtual environment, download the model and write the LaunchAgent. That would replace the manual steps in [mac-and-qwen.md](mac-and-qwen.md).
-- **Merge upstream 0.7 and 0.8.** This fork is based on 0.6.1. A trial merge conflicts in six files, including `bridge/server.py` and `bridge/engines.py`, and upstream's filler-word removal overlaps the fork's.
+- **Sync the Android source with upstream.** It's at David's 0.6.1. His 0.7 and 0.8 releases change only the phone app, and users install his APK, so this is housekeeping. His rewritten history makes the merge conflict in six files.
 - **Streaming partial results.** Show words while you're still talking. This needs a streaming-capable model path.
 
 ## Other clients

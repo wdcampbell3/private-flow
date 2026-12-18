@@ -10,7 +10,7 @@ Use SemVer: patch for fixes only, minor for backward-compatible user-visible cap
 
 1. Merge the reviewed change into `main` and clean up its task worktree.
 2. Update version metadata, then run `./gradlew :app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest :app:lintDebug` using JDK 17 or 21 and Android SDK 35.
-3. Run applicable emulator regressions from `README.md`, including an update installation over the previous APK. Verify the APK package, version, and signing certificate match the intended upgrade.
+3. Run applicable emulator regressions from `docs/android-and-bridge.md`, including an update installation over the previous APK. Verify the APK package, version, and signing certificate match the intended upgrade.
 4. Commit the version, push `main`, and tag the release `v<version>`.
 5. Deliver the verified APK as `private-flow-<version>.apk` with its SHA-256 checksum. Keep signing material private and out of git.
 

@@ -1,12 +1,13 @@
-# Mac app and Qwen3-ASR engine
+# Setup guide: the Mac app and Qwen3-ASR
 
-This fork adds three things to Private Flow:
+This fork builds on [David Guttman's Private Flow](https://github.com/davidguttman/private-flow), an Android dictation app, and makes the Mac the center. It adds:
 
-- A **Qwen3-ASR engine** for the bridge, running on Apple Silicon through MLX.
-- **Text clean-up in the bridge.** It covers custom words, filler removal, spoken punctuation, spoken emoji and phrase replacements.
-- A **Mac menu bar app.** You hold Fn, talk and let go, and the text is pasted where your cursor is.
+- the **Mac menu bar app**: hold Fn, talk and let go, and the text is pasted where your cursor is;
+- a **Qwen3-ASR engine** for the bridge, running on Apple Silicon through MLX;
+- **text clean-up** in the bridge, shared by the phone and the Mac: custom words, filler removal, spoken punctuation and emoji, replacements, and fitting text to the cursor;
+- a **one-command installer** for the Mac.
 
-The Android app and the bridge's pairing and security model are unchanged from upstream.
+The Android app and the bridge's pairing and security model are David's, unchanged.
 
 ## Which piece is which
 
@@ -19,9 +20,7 @@ The Android app and the bridge's pairing and security model are unchanged from u
 
 The phone and Mac apps are both clients of the same bridge. Each one pairs separately and gets its own token.
 
-## Reference setup
-
-This is the setup it was built and tested on:
+## Tested on
 
 - **Computer:** MacBook Pro 16-inch (2021), Apple M1 Max, 64 GB memory, macOS 26.5.
 - **Phone:** Google Pixel 8.
@@ -44,140 +43,59 @@ Qwen3-ASR was already installed for another dictation app on this Mac. It was fa
 
 ## Install
 
-### 1. Tailscale
+The quick path is in the [README](../README.md#install): install Tailscale, then run `./mac/install.sh`. This section explains what the installer does, so you can do it by hand or fix it.
 
-Install Tailscale on the computer and the phone, and sign both into the same tailnet (<https://tailscale.com/download>). The bridge only listens on the computer's Tailscale address (or loopback).
+### What `mac/install.sh` does
 
-On Android, make Tailscale stay on:
+1. **Checks** for an Apple Silicon Mac, the Xcode Command Line Tools, a signed-in Tailscale and Python 3.11 or later.
+2. **Installs the runtime** in its own virtual environment, `~/.local/share/private-flow/qwen-venv`: [`mlx-audio`](https://github.com/Blaizzy/mlx-audio), plus `emoji` for spoken emoji. Nothing touches the system Python.
+3. **Downloads the model**, `mlx-community/Qwen3-ASR-1.7B-8bit` (about 2.3 GB), into the normal Hugging Face cache.
+4. **Writes a LaunchAgent**, `~/Library/LaunchAgents/dev.privateflow.bridge.plist`, that starts the bridge at login on your Tailscale address and restarts it if it stops. The bridge runs with `HF_HUB_OFFLINE=1`, so it never goes online. If a different LaunchAgent is there, it's kept as `.bak`.
+5. **Builds the Mac app** with `mac/build.sh`, installs it in `/Applications` and **pairs it** with `mac/pair.py`. The token goes straight into `~/Library/Application Support/Private Flow/config.json` (mode 600) and is never shown.
+6. **Shows a QR code** to pair a phone.
+
+Run it again after a `git pull` to update: finished steps are skipped, and the bridge and app restart on the new code.
+
+**Not on Apple Silicon?** MLX needs it. On Linux, an Intel Mac or a server, use David's installer, `./bridge/install.sh`, which sets up whisper.cpp; see the [Android app and bridge reference](android-and-bridge.md#set-up-the-bridge-with-whisper-linux-intel-mac-vps). The text clean-up applies with any engine. To use the Mac app with that bridge on the same Mac, build it with `./mac/build.sh` and pair it with `python3 mac/pair.py`.
+
+### Tailscale on the phone
+
+Android can switch Tailscale off overnight, and the phone app then says "failed to connect". To keep it on:
 
 - **Settings → Network & internet → VPN → Tailscale → Always-on VPN**.
 - **Settings → Apps → Tailscale → Battery → Unrestricted**.
 
-If you skip these, Android can switch Tailscale off overnight. The phone app then says "failed to connect".
+### The phone app
 
-### 2. The bridge with Qwen3-ASR (Apple Silicon Mac)
-
-MLX needs an Apple Silicon Mac. On Linux, an Intel Mac or a VPS, use the upstream installer (`./bridge/install.sh`) with whisper.cpp instead; everything in [Text clean-up](#text-clean-up) still applies.
-
-Create the virtual environment, install the runtime and download the model (about 2.3 GB):
+Install the `.apk` from [the latest Android release](https://github.com/davidguttman/private-flow/releases/latest) and follow its setup screens. To pair, scan the QR code from the installer, or get a new one:
 
 ```sh
-mkdir -p ~/.local/share/private-flow && chmod 700 ~/.local/share/private-flow
-python3 -m venv ~/.local/share/private-flow/qwen-venv
-~/.local/share/private-flow/qwen-venv/bin/pip install mlx-audio emoji
-~/.local/share/private-flow/qwen-venv/bin/python -c "from huggingface_hub import snapshot_download; snapshot_download('mlx-community/Qwen3-ASR-1.7B-8bit')"
+~/.local/share/private-flow/qwen-venv/bin/python bridge/server.py pair
 ```
 
-`emoji` is optional. Without it, the "fire emoji" style of spoken emoji is skipped, and your replacements file still works.
+To build the app from source instead, see [Build](android-and-bridge.md#build).
 
-Try it by hand first:
+### The Mac app
 
-```sh
-~/.local/share/private-flow/qwen-venv/bin/python bridge/server.py \
-  --bind "$(tailscale ip -4)" --engine qwen3-asr --model mlx-community/Qwen3-ASR-1.7B-8bit
-```
+**Permissions.** On first launch, allow:
 
-#### Run it at login
+- **Microphone**.
+- **Accessibility** (System Settings → Privacy & Security → Accessibility). The app needs it to notice the Fn key, read the text around the cursor and paste.
 
-Save this as `~/Library/LaunchAgents/dev.privateflow.bridge.plist`, replacing `YOUR_USER`, `PATH_TO_REPO` and `YOUR_TAILSCALE_IP`:
+Reopen the app after granting Accessibility.
 
-```xml
-<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0">
-<dict>
-  <key>Label</key><string>dev.privateflow.bridge</string>
-  <key>ProgramArguments</key>
-  <array>
-    <string>/Users/YOUR_USER/.local/share/private-flow/qwen-venv/bin/python</string>
-    <string>PATH_TO_REPO/bridge/server.py</string>
-    <string>--bind</string><string>YOUR_TAILSCALE_IP</string>
-    <string>--engine</string><string>qwen3-asr</string>
-    <string>--model</string><string>mlx-community/Qwen3-ASR-1.7B-8bit</string>
-  </array>
-  <key>WorkingDirectory</key><string>PATH_TO_REPO/bridge</string>
-  <key>EnvironmentVariables</key><dict>
-    <key>PATH</key><string>/Users/YOUR_USER/.local/share/private-flow/qwen-venv/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
-    <key>PYTHONUNBUFFERED</key><string>1</string>
-    <key>HF_HUB_OFFLINE</key><string>1</string>
-  </dict>
-  <key>Umask</key><integer>63</integer>
-  <key>RunAtLoad</key><true/>
-  <key>KeepAlive</key><dict><key>SuccessfulExit</key><false/></dict>
-  <key>ThrottleInterval</key><integer>10</integer>
-  <key>StandardOutPath</key><string>/Users/YOUR_USER/Library/Logs/private-flow-bridge.log</string>
-  <key>StandardErrorPath</key><string>/Users/YOUR_USER/Library/Logs/private-flow-bridge.log</string>
-</dict>
-</plist>
-```
+**Free up the Fn key:**
 
-```sh
-launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/dev.privateflow.bridge.plist
-```
+- In **System Settings → Keyboard**, set **Press 🌐 key to** to **Do Nothing**.
+- Quit any other dictation app that also uses Fn.
 
-To restart it after pulling new bridge code:
-
-```sh
-launchctl kickstart -k gui/$(id -u)/dev.privateflow.bridge
-```
-
-The agent restarts itself every 10 seconds if it exits. That also covers Tailscale coming up after the bridge at login.
-
-The log is `~/Library/Logs/private-flow-bridge.log`. It prints a pairing code at startup, so don't share the log.
-
-### 3. The Android app
-
-Build, install and pair it as described in the main [README](../README.md#build) (**Build** and **Pair a phone**). For pairing, run `python3 bridge/server.py pair` from the repo; it shows the QR code.
-
-### 4. The Mac app
-
-Requirements:
-
-- macOS 14 or later.
-- The Xcode Command Line Tools (`xcode-select --install`). Full Xcode isn't needed.
-
-**One-time: create a signing identity.** macOS ties the Microphone and Accessibility permissions to the app's signature. With a stable identity, rebuilding the app doesn't make you grant them again.
+**Optional: keep permissions across updates.** macOS ties the permissions to the app's signature. Without a signing identity, the app is signed ad hoc, and macOS asks for the permissions again after each update. To avoid that, create one once:
 
 1. Open **Keychain Access → Certificate Assistant → Create a Certificate…**.
 2. Enter the name **Private Flow Local**.
 3. Set **Identity Type** to *Self-Signed Root* and **Certificate Type** to *Code Signing*.
 
-`build.sh` falls back to an ad-hoc signature if the identity is missing. That works, but macOS asks for permissions again after every build.
-
-**Build and install:**
-
-```sh
-./mac/build.sh        # builds, signs, installs "/Applications/Private Flow.app"
-open "/Applications/Private Flow.app"
-```
-
-**Pair it with the bridge.** The Mac app has no pairing screen yet. It reads `~/Library/Application Support/Private Flow/config.json`. With the bridge running on the same Mac:
-
-```sh
-python3 bridge/server.py pair --no-qr        # issues a fresh code; note it
-CODE=the-code-it-printed
-ENDPOINT=$(cat ~/.local/share/private-flow/endpoint)
-TOKEN=$(curl -s -X POST "$ENDPOINT/pair" -H 'Content-Type: application/json' -d "{\"code\":\"$CODE\"}" \
-  | python3 -c 'import json,sys; print(json.load(sys.stdin)["token"])')
-mkdir -p ~/Library/Application\ Support/Private\ Flow
-printf '{"endpoint":"%s","token":"%s"}\n' "$ENDPOINT" "$TOKEN" > ~/Library/Application\ Support/Private\ Flow/config.json
-chmod 600 ~/Library/Application\ Support/Private\ Flow/config.json
-unset TOKEN
-```
-
-**Permissions.** On first launch, allow:
-
-- **Microphone**.
-- **Accessibility** (System Settings → Privacy & Security → Accessibility). The app needs it to notice the Fn key and to paste.
-
-Relaunch the app after granting Accessibility.
-
-**Free up the Fn key:**
-
-- In **System Settings → Keyboard**, set **Press 🌐 key to** to **Do Nothing**.
-- Quit any other dictation app that also uses Fn, such as Onit or macOS Dictation on Fn.
-
-**Use it:**
+## Using the Mac app
 
 - Hold **Fn**, speak, let go. The text is pasted at the cursor and fitted to the text around it (see [Text clean-up](#text-clean-up), step 6):
   - A space is added before it when it would run into a word, and after it unless a space or punctuation already follows.
@@ -244,12 +162,12 @@ The Mac-only switches (skip silent recordings, overlay, start/stop sounds) are s
 
 ## Troubleshooting
 
-- **The phone says "failed to connect".** Tailscale is usually off on the phone or the Mac. Open Tailscale on both. Then set Always-on VPN and Unrestricted battery as described above.
+- **The phone says "failed to connect".** Tailscale is usually off on the phone or the Mac. Open Tailscale on both. Then set Always-on VPN and Unrestricted battery as described under [Tailscale on the phone](#tailscale-on-the-phone).
 - **The bubble doesn't appear in one app** (it happened in Beeper). Turn Private Flow's accessibility service off and on in Android settings, or reinstall the APK. In that case the composer was an ordinary text field; the service had got stuck.
-- **The Mac app shows "Not paired with the bridge".** `config.json` is missing or its token was revoked. Pair again.
+- **The Mac app shows "Not paired with the bridge".** `config.json` is missing or its token was revoked. Run `python3 mac/pair.py`.
 - **Nothing pastes on the Mac.** Check Accessibility permission, then relaunch the app. If you rebuilt with an ad-hoc signature, remove the old entry from the Accessibility list and add the new app.
 - **"Skipped: no speech heard".** The recording never got louder than −48 dBFS. Move closer to the microphone, pick another microphone from the menu, or turn off **Skip recordings with no speech** in Settings.
-- **Bridge problems.** Check the log at `~/Library/Logs/private-flow-bridge.log`.
+- **Bridge problems.** Check the log at `~/Library/Logs/private-flow-bridge.log`. It shows the current pairing code, so don't share it. Restart the bridge with `launchctl kickstart -k gui/$(id -u)/dev.privateflow.bridge`.
 
 ## Security and privacy notes
 
