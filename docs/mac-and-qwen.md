@@ -51,8 +51,9 @@ The quick path is in the [README](../README.md#install): install Tailscale, then
 2. **Installs the runtime** in its own virtual environment, `~/.local/share/private-flow/qwen-venv`: [`mlx-audio`](https://github.com/Blaizzy/mlx-audio), plus `emoji` for spoken emoji. Nothing touches the system Python.
 3. **Downloads the model**, `mlx-community/Qwen3-ASR-1.7B-8bit` (about 2.3 GB), into the normal Hugging Face cache.
 4. **Writes a LaunchAgent**, `~/Library/LaunchAgents/dev.privateflow.bridge.plist`, that starts the bridge at login on your Tailscale address and restarts it if it stops. The bridge runs with `HF_HUB_OFFLINE=1`, so it never goes online. If a different LaunchAgent is there, it's kept as `.bak`.
-5. **Builds the Mac app** with `mac/build.sh`, installs it in `/Applications` and **pairs it** with `mac/pair.py`. The token goes straight into `~/Library/Application Support/Private Flow/config.json` (mode 600) and is never shown.
-6. **Shows a QR code** to pair a phone.
+5. **Creates a signing certificate**, "Private Flow Local", in your login keychain, if it isn't there yet. macOS ties the Microphone and Accessibility permissions to the app's signature, so a stable certificate keeps them working across updates. If macOS asks whether `codesign` may use it, choose **Always Allow**.
+6. **Builds the Mac app** with `mac/build.sh`, signs it, installs it in `/Applications` and **pairs it** with `mac/pair.py`. The token goes straight into `~/Library/Application Support/Private Flow/config.json` (mode 600) and is never shown.
+7. **Shows a QR code** to pair a phone.
 
 Run it again after a `git pull` to update: finished steps are skipped, and the bridge and app restart on the new code.
 
@@ -67,11 +68,11 @@ Android can switch Tailscale off overnight, and the phone app then says "failed 
 
 ### The phone app
 
-Install the `.apk` from [the latest Android release](https://github.com/davidguttman/private-flow/releases/latest) and follow its setup screens. To pair, scan the QR code from the installer, or get a new one:
+Install the `.apk` from [the latest release](https://github.com/wdcampbell3/private-flow/releases/latest) and follow its setup screens. It's David's app with one change: it fits text into the sentence around the cursor (see [Text clean-up](#text-clean-up), step 6). Its signature differs from David's builds, so uninstall his app first if you have it.
 
-```sh
-~/.local/share/private-flow/qwen-venv/bin/python bridge/server.py pair
-```
+If Android won't let you turn on the accessibility service ("Restricted setting"), go to **Settings → Apps → Private Flow → ⋮ → Allow restricted settings** and try again.
+
+To pair, scan the QR code from the installer, or choose **Pair a Phone…** in the Mac app's menu for a new one. From a terminal, `~/.local/share/private-flow/qwen-venv/bin/python bridge/server.py pair` does the same.
 
 To build the app from source instead, see [Build](android-and-bridge.md#build).
 
@@ -91,11 +92,7 @@ If you keep Fn:
 - In **System Settings → Keyboard**, set **Press 🌐 key to** to **Do Nothing**.
 - Quit any other dictation app that also uses Fn.
 
-**Optional: keep permissions across updates.** macOS ties the permissions to the app's signature. Without a signing identity, the app is signed ad hoc, and macOS asks for the permissions again after each update. To avoid that, create one once:
-
-1. Open **Keychain Access → Certificate Assistant → Create a Certificate…**.
-2. Enter the name **Private Flow Local**.
-3. Set **Identity Type** to *Self-Signed Root* and **Certificate Type** to *Code Signing*.
+**Start at Login.** Turn it on in the menu so the app is always ready.
 
 ## Using the Mac app
 
@@ -124,11 +121,11 @@ The bridge applies these steps to every transcript, from the phone and the Mac a
 3. **Custom words get their exact spelling.** For example, "north star" or "North-Star" becomes `NorthStar`, and "acme io" becomes `Acme.io`. All-lowercase words are only a hint to the model and are never rewritten.
 4. **Replacements.** Your own phrase → text pairs are applied, longest phrase first.
 5. **Spoken emoji.** "fire emoji" → 🔥 and "thumbs up emoji" → 👍. Any Unicode emoji name works, as long as you say "emoji" after it.
-6. **Fitted to the cursor (Mac only).** The model punctuates every recording as a whole sentence. The Mac app sends the text on either side of the cursor, and the bridge uses it:
+6. **Fitted to the cursor.** The model punctuates every recording as a whole sentence. The Mac app sends the text on either side of the cursor, and the bridge uses it:
    - **Final period:** dropped when the text continues after the cursor with a lowercase word, so "Let's also| look at this." plus "And also the" gives "Let's also and also the look at this." At the end of a line or field, it's dropped only from dictations of three words or fewer, so "For example" stays a fragment. Abbreviations like "U.S." keep it, and `?` and `!` are never touched.
    - **First capital:** lowercased when the cursor is inside a sentence. "I", acronyms and custom words keep their capitals.
    - **Say "period" to force one.** This step runs before spoken punctuation, so a spoken period is always kept.
-   - Clients that send no context (the phone) get the text unchanged.
+   - **The phone does the same itself,** when it inserts the text. It drops the final period when the sentence carries on after the cursor with a lowercase word, and adds spaces only where needed. Since this happens after transcription, a spoken "period" there is dropped too. It keeps David's own rule for capitals: the first letter is lowercased mid-sentence.
 7. **Spoken punctuation.** The words "period", "full stop", "comma", "question mark", "exclamation mark/point", "colon" and "semicolon" become the marks. "new line" and "new paragraph" become line breaks. After a spoken comma, colon or semicolon, the next word is lowercased, since the pause often makes the model start a new sentence. "I", acronyms and custom words keep their capitals.
 
 Three more rules apply:
@@ -167,7 +164,7 @@ The Mac-only switches (skip silent recordings, overlay, start/stop sounds) are s
 - **The phone says "failed to connect".** Tailscale is usually off on the phone or the Mac. Open Tailscale on both. Then set Always-on VPN and Unrestricted battery as described under [Tailscale on the phone](#tailscale-on-the-phone).
 - **The bubble doesn't appear in one app** (it happened in Beeper). Turn Private Flow's accessibility service off and on in Android settings, or reinstall the APK. In that case the composer was an ordinary text field; the service had got stuck.
 - **The Mac app shows "Not paired with the bridge".** `config.json` is missing or its token was revoked. Run `python3 mac/pair.py`.
-- **Nothing pastes on the Mac.** Check Accessibility permission, then relaunch the app. If you rebuilt with an ad-hoc signature, remove the old entry from the Accessibility list and add the new app.
+- **Nothing pastes on the Mac.** Check Accessibility permission, then relaunch the app. If the app was ever signed ad hoc ("signing ad hoc" in the installer's output), remove its entry from the Accessibility list, add it again, and relaunch.
 - **"Skipped: no speech heard".** The recording never got louder than −48 dBFS. Move closer to the microphone, pick another microphone from the menu, or turn off **Skip recordings with no speech** in Settings.
 - **Bridge problems.** Check the log at `~/Library/Logs/private-flow-bridge.log`. It shows the current pairing code, so don't share it. Restart the bridge with `launchctl kickstart -k gui/$(id -u)/dev.privateflow.bridge`.
 
@@ -178,7 +175,7 @@ The Mac-only switches (skip silent recordings, overlay, start/stop sounds) are s
   - Tokens are stored hashed on the bridge.
   - On the Mac the token sits in `config.json` with mode 600.
   - To revoke all clients, stop the bridge, delete `~/.local/share/private-flow/devices.json`, start it again and re-pair.
-- **Pairing codes are single-use and expire after 15 minutes.** The bridge log shows the current code, so treat the log as private.
+- **Pairing codes are single-use and expire after 15 minutes.** The bridge log and the **Pair a Phone** window show the current code, so don't share them.
 - **The Mac app reads a little of the field you're dictating into.** Up to 80 characters on each side of the cursor are sent to the bridge with the recording, to fit the text in, and aren't stored. Password fields are never read.
 - **The Mac app keeps no history on disk.** "Recent" is in memory and disappears when the app quits. During a paste, the clipboard is borrowed and then restored.
 - **What a public repo contains.** It has no tokens, addresses or personal settings. Your custom words, replacements and pairing state live outside the repo, in `~/.local/share/private-flow/`.
