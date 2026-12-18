@@ -2,7 +2,7 @@
 # Sets up Private Flow on an Apple Silicon Mac in one go:
 #   1. the bridge with Qwen3-ASR, in its own Python environment (model about 2.3 GB),
 #   2. a LaunchAgent that keeps the bridge running from login,
-#   3. the Mac app, built and installed in /Applications and paired with the bridge,
+#   3. the Mac app, signed, installed in /Applications and paired with the bridge,
 #   4. a QR code to pair your Android phone.
 # Safe to run again: finished steps are skipped, and it's how you update after a git pull.
 set -euo pipefail
@@ -97,6 +97,21 @@ echo
 echo "The bridge is running."
 
 step "Building the Mac app"
+# macOS ties the Microphone and Accessibility permissions to the app's signature.
+# A stable, self-signed identity keeps them working after each update; without one
+# the app would be signed ad hoc and need the permissions granted again.
+if ! security find-certificate -c "Private Flow Local" >/dev/null 2>&1; then
+  echo "Creating a signing certificate, \"Private Flow Local\", in your login keychain."
+  echo "If macOS asks whether codesign may use it, choose Always Allow."
+  CERT=$(mktemp -d)
+  /usr/bin/openssl req -x509 -newkey rsa:2048 -nodes -days 3650 -subj "/CN=Private Flow Local" \
+    -addext "basicConstraints=critical,CA:false" -addext "keyUsage=critical,digitalSignature" \
+    -addext "extendedKeyUsage=critical,codeSigning" -keyout "$CERT/key.pem" -out "$CERT/cert.pem" 2>/dev/null
+  /usr/bin/openssl pkcs12 -export -inkey "$CERT/key.pem" -in "$CERT/cert.pem" -name "Private Flow Local" \
+    -out "$CERT/identity.p12" -passout pass:private-flow
+  security import "$CERT/identity.p12" -P private-flow -T /usr/bin/codesign >/dev/null
+  rm -rf "$CERT"
+fi
 "$REPO/mac/build.sh"
 "$VENV/bin/python" "$REPO/mac/pair.py"
 open "/Applications/Private Flow.app"

@@ -4,6 +4,7 @@
 import AppKit
 import AVFoundation
 import CoreAudio
+import CoreImage.CIFilterBuiltins
 import ServiceManagement
 
 struct Config: Codable { var endpoint: String; var token: String }
@@ -572,6 +573,84 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
     }
 }
 
+// Pairs a phone: issues the same single-use code as the bridge's `pair` command, by
+// writing the bridge's pairing.json, and shows it as a QR code for the phone app to scan.
+final class PairWindow: NSObject {
+    let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 360, height: 460),
+                          styleMask: [.titled, .closable], backing: .buffered, defer: true)
+    let qr = NSImageView()
+    let manual = NSTextField(wrappingLabelWithString: "")
+
+    override init() {
+        super.init()
+        window.title = "Pair a Phone"
+        window.isReleasedWhenClosed = false
+        qr.imageScaling = .scaleProportionallyUpOrDown
+        qr.widthAnchor.constraint(equalToConstant: 260).isActive = true
+        qr.heightAnchor.constraint(equalToConstant: 260).isActive = true
+        let steps = NSTextField(wrappingLabelWithString: "Open Private Flow on your phone and tap Scan QR code. The phone needs Tailscale on, signed into your account.")
+        manual.font = .systemFont(ofSize: 11)
+        manual.textColor = .secondaryLabelColor
+        manual.isSelectable = true
+        let fresh = NSButton(title: "New Code", target: self, action: #selector(issue))
+        let done = NSButton(title: "Done", target: self, action: #selector(close))
+        done.keyEquivalent = "\r"
+        let buttons = NSStackView(views: [NSView(), fresh, done])
+        let stack = NSStackView(views: [qr, steps, manual, buttons])
+        stack.orientation = .vertical
+        stack.spacing = 12
+        stack.edgeInsets = NSEdgeInsets(top: 20, left: 20, bottom: 20, right: 20)
+        for view in [steps, manual, buttons] {
+            view.widthAnchor.constraint(equalTo: stack.widthAnchor, constant: -40).isActive = true
+        }
+        window.contentView = stack
+    }
+
+    func show() {
+        guard issue() else { return }
+        if !window.isVisible { window.center() }
+        NSApp.activate(ignoringOtherApps: true)
+        window.makeKeyAndOrderFront(nil)
+    }
+
+    @discardableResult @objc func issue() -> Bool {
+        guard let endpoint = try? String(contentsOf: bridgeFolder.appendingPathComponent("endpoint"), encoding: .utf8)
+                .trimmingCharacters(in: .whitespacesAndNewlines), !endpoint.isEmpty else {
+            let alert = NSAlert()
+            alert.messageText = "The bridge isn't running on this Mac"
+            alert.informativeText = "Start it with ./mac/install.sh, then try again."
+            alert.runModal()
+            return false
+        }
+        var bytes = [UInt8](repeating: 0, count: 4)
+        guard SecRandomCopyBytes(kSecRandomDefault, bytes.count, &bytes) == errSecSuccess else { return false }
+        let code = bytes.map { String(format: "%02x", $0) }.joined()
+        do {
+            try writePrivateJSON(["code": code, "expires": Date().timeIntervalSince1970 + 900],
+                                 to: bridgeFolder.appendingPathComponent("pairing.json"))
+        } catch {
+            manual.stringValue = "Couldn't write a pairing code: \(error.localizedDescription)"
+            return false
+        }
+        // The same link as the bridge's `pair` command (Python's urlencode).
+        let plain = CharacterSet(charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~")
+        let link = "privateflow://pair?url=\(endpoint.addingPercentEncoding(withAllowedCharacters: plain) ?? "")&code=\(code)"
+        let filter = CIFilter.qrCodeGenerator()
+        filter.message = Data(link.utf8)
+        filter.correctionLevel = "M"
+        if let output = filter.outputImage?.transformed(by: CGAffineTransform(scaleX: 10, y: 10)) {
+            let rep = NSCIImageRep(ciImage: output)
+            let image = NSImage(size: rep.size)
+            image.addRepresentation(rep)
+            qr.image = image
+        }
+        manual.stringValue = "Or enter it by hand: address \(endpoint), code \(code). Single use; expires in 15 minutes."
+        return true
+    }
+
+    @objc func close() { window.close() }
+}
+
 final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
     let status = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
     let statusLine = NSMenuItem(title: "", action: nil, keyEquivalent: "")
@@ -584,6 +663,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
     let control = DispatchQueue(label: "dev.privateflow.control")  // starts and stops the microphone in order
     let overlay = Overlay()
     let settings = SettingsWindow()
+    let pairing = PairWindow()
     var enabled = preference("enabled", true)
     var recording = false
     var startedAt = Date()
@@ -606,9 +686,10 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
             iconItem.submenu!.addItem(item)
         }
         let settingsItem = NSMenuItem(title: "Settings…", action: #selector(showSettings), keyEquivalent: ",")
-        for item in [enabledItem, loginItem, settingsItem] { item.target = self }
+        let pairItem = NSMenuItem(title: "Pair a Phone…", action: #selector(showPairing), keyEquivalent: "")
+        for item in [enabledItem, loginItem, pairItem, settingsItem] { item.target = self }
         for item in [statusLine, .separator(), recentItem, microphoneItem, iconItem, .separator(),
-                     enabledItem, loginItem, settingsItem, .separator()] { menu.addItem(item) }
+                     enabledItem, loginItem, pairItem, settingsItem, .separator()] { menu.addItem(item) }
         menu.addItem(NSMenuItem(title: "Quit Private Flow", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
         status.menu = menu
         NSApp.mainMenu = editMenu()
@@ -697,6 +778,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     @objc func showSettings() { settings.show() }
+    @objc func showPairing() { pairing.show() }
 
     // Starts when exactly the dictation keys are held and stops when one is let go.
     // Another modifier joining in makes it a shortcut, which is thrown away.
